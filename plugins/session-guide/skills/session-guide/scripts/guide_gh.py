@@ -181,16 +181,11 @@ def save_cache(path, data, now):
         pass
 
 
-ASKS = 0  # how many times this process ran gh: a cache hit adds none (the audit charges its lookup budget by it)
-
-
 def run_json(cmd, timeout):
     """The JSON gh prints for `cmd`; None on a failure; CUT when a timeout shorter than TIMEOUT (the budget) ran out."""
-    global ASKS
     if shutil.which("gh") is None:
         return None
     env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
-    ASKS += 1
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
     except subprocess.TimeoutExpired:

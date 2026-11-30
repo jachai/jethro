@@ -47,18 +47,14 @@ def fake_gh(answers, calls=None):
         if not repo:
             return None
         calls.append((int(str(number).lstrip("#")), repo))
-        module.ASKS += int(str(number).lstrip("#")) not in module.cached
         return answers.get(int(str(number).lstrip("#")))
 
     module.branches = {}  # branch -> {"state": ...}: what branch_state answers
-    module.ASKS = 0  # gh runs so far, as the real guide_gh counts them: a number in `module.cached` costs none
-    module.cached = set()
 
     def branch_state(branch, repo=None, cache=None, now=None):
         if not repo:
             return None
         calls.append((branch, repo))
-        module.ASKS += 1
         return module.branches.get(branch)
 
     module.pr_state = pr_state
@@ -580,15 +576,6 @@ class UnlandedTest(AuditCase):
                      open_=["| land lot page: merge #70 | lead [3fa9c1] | ASK |"])
         self.assertEqual(self.unlanded(self.audit(full=True)), [])
 
-    def test_cached_answers_do_not_use_up_the_lookups(self):
-        """Six cached PRs ahead of a seventh must not keep it from ever being asked."""
-        for n in range(70, 77):
-            self.gh[n] = {"state": "OPEN", "mergedAt": None}
-        self.fake.cached.update(range(70, 76))
-        self.results(*[self.satisfied("page %d" % n, "PR #%d" % n) for n in range(70, 77)])
-        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 1):
-            self.assertEqual(len(self.unlanded(self.audit(full=True))), 7)
-
     def test_full_audits_hours_apart_still_reach_every_deliverable(self):
         """gh's cache is gone between full audits: what landed is remembered, so the open seventh is reached."""
         for n in range(70, 76):
@@ -597,11 +584,38 @@ class UnlandedTest(AuditCase):
         self.results(*[self.satisfied("page %d" % n, "PR #%d" % n, days_ago=0) for n in range(70, 77)])
         with mock.patch.object(ga, "UNLANDED_LOOKUPS", 3):
             counts = [ga.run(self.ledger)["counts"]["unlanded"] for _ in range(3)]
-        self.assertEqual(counts, [0, 0, 1])
+        self.assertEqual((counts[0], counts[-1]), (0, 1))
         self.gh_calls.clear()
         with mock.patch.object(ga, "UNLANDED_LOOKUPS", 3):
             self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
         self.assertEqual(self.gh_calls, [(76, "acme/widgets")])  # only the open one is asked again
+
+    def test_only_a_fully_checked_pr_merge_is_remembered(self):
+        """A branch can get a new PR, and a deliverable with a reference the lookups did not reach is not settled."""
+        self.branches["guide/lot-page"] = {"state": "MERGED"}
+        self.results(self.satisfied("lot page", "branch guide/lot-page", days_ago=0))
+        self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 0)
+        self.branches["guide/lot-page"] = {"state": "OPEN"}
+        self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
+        self.gh[75] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
+        self.gh[76] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("page", "PR #75 merged, follow-up PR #76", days_ago=0))
+        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 1):
+            self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 0)  # #76 was not reached
+        self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
+
+    def test_seven_flagged_rows_all_get_asked_over_the_rounds(self):
+        for n in range(70, 77):
+            self.gh[n] = {"state": "OPEN", "mergedAt": None}
+        self.results(*[self.satisfied("page %d" % n, "PR #%d" % n, days_ago=0) for n in range(70, 77)])
+        ga.run(self.ledger)
+        self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 7)
+        self.gh[76] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
+        self.gh_calls.clear()
+        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 6):
+            ga.run(self.ledger)
+            ga.run(self.ledger)
+        self.assertIn((76, "acme/widgets"), self.gh_calls)
 
     def test_a_flagged_row_the_lookups_did_not_reach_stays_flagged(self):
         self.gh[70] = {"state": "OPEN", "mergedAt": None}

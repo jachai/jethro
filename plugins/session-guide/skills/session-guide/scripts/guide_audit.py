@@ -947,29 +947,24 @@ def branch_state(branch, repo):
 
 
 def ask_state(budget, ask, name, repo):
-    """ask(name, repo) when a lookup is left, else None (unchecked). Only a lookup that really ran gh is charged: a
-    cached answer is free, so a full audit's few asks are not spent on the same cached candidates every time."""
+    """ask(name, repo) when a lookup is left, else None (unchecked); each ask spends one lookup."""
     if not repo or budget[0] <= 0:
         return None
-    try:
-        import guide_gh
-        before = getattr(guide_gh, "ASKS", None)
-        found = ask(name, repo)
-        budget[0] -= 1 if before is None else guide_gh.ASKS - before
-        return found
-    except Exception:
-        return None
+    budget[0] -= 1
+    return ask(name, repo)
 
 
 def landing(ledger, text, budget):
     """(landed, why) for the deliverable `text` names. landed is True when gh says a PR or branch of it merged and none
     is still open; False when gh says a PR is open, or (with nothing merged) a PR was closed unmerged or the branch has no PR (why says
     which),
-    None when nothing could be checked. `budget` is a one-item list: the gh asks left."""
+    None when nothing could be checked. `budget` is a one-item list: the gh asks left. The third item is True when the
+    answer can't change: every reference was checked and each is a PR (a branch can get a new PR; a merge is final)."""
     open_why, merged_why, soft_why, unchecked, asked = [], [], [], False, False
     repo = pr_repo(ledger, text, None)
     refs = [(n, "PR #%d" % n, pr_state, pr_repo(ledger, text, n)) for n in pr_numbers(text)]
-    refs += [(b, "a PR of %s" % b, branch_state, repo) for b in branches_in(text)]
+    branches = branches_in(text)
+    refs += [(b, "a PR of %s" % b, branch_state, repo) for b in branches]
     for name, label, ask, where in refs:
         found = ask_state(budget, ask, name, where)
         unchecked = unchecked or found is None
@@ -986,13 +981,13 @@ def landing(ledger, text, budget):
     # one open PR means the deliverable is not all there, whatever else of it merged; a closed PR or a branch with no PR
     # only when nothing merged
     if open_why or (soft_why and not merged_why):
-        return False, "; ".join(open_why + soft_why)
+        return False, "; ".join(open_why + soft_why), False
     if merged_why:
-        return True, "; ".join(merged_why)
+        return True, "; ".join(merged_why), not (unchecked or branches)
     words = LANDING_WORDS.search(text)
     if words and (unchecked or not asked):
-        return False, "says '%s' (gh unchecked)" % words.group(0)
-    return None, ""
+        return False, "says '%s' (gh unchecked)" % words.group(0), False
+    return None, "", False
 
 
 def unlanded_covered(ids, covers):
@@ -1006,14 +1001,20 @@ def open_covers(ledger, tables, now):
     return [i["text"].lower() for i in open_items(tables, now)] + [w["what"].lower() for w in gt.waiting_rows(ledger).values()]
 
 
+def rotated(rows, by):
+    by = by % len(rows) if rows else 0
+    return rows[by:] + rows[:by]
+
+
 def unlanded(ledger, tables, now, days=UNLANDED_DAYS, memo=None):
     """Rows for deliverables the user was satisfied with (a Results row answered satisfied, a DONE session) that are
     not where the user will use them: gh says their PR is open, their branch has no PR, or the words say draft / local /
     no PR and gh can't tell. A deliverable an open row names is covered: it has an owner. Needs gh for PRs and
     branches; guide_gh caches each answer for 10 minutes, and full audits run hours apart, so `memo` carries what the
     last full audit learned: {"landed": the candidate keys gh said landed (a merge is final: not asked again), "prev":
-    {key: row} of the rows it flagged}. Candidates not flagged before are asked first, so a few open PRs can't keep the
-    others from ever being asked, and a flagged one the budget didn't reach keeps its previous row."""
+    {key: row} of the rows it flagged}, and "round" (full audits so far). Candidates not flagged before are asked first,
+    each group starting further along every round, so no few deliverables keep the others from ever being asked; a
+    flagged one the budget didn't reach keeps its previous row. Only a PR merge is final: a branch can get a new PR."""
     memo = {} if memo is None else memo
     landed_keys, prev = set(memo.get("landed") or ()), memo.get("prev") or {}
     budget, found, cands = [UNLANDED_LOOKUPS], [], []
@@ -1036,7 +1037,8 @@ def unlanded(ledger, tables, now, days=UNLANDED_DAYS, memo=None):
             cands.append(("session", session_name(cell), result, at, {rid[:6]}))
     covers = open_covers(ledger, tables, now)
     keyed = [(item_key("unlanded " + c[0] + c[1]), c) for c in cands]
-    keyed.sort(key=lambda kc: kc[0] in prev)  # stable: the not-yet-flagged first
+    spin = memo["round"] = int(memo.get("round") or 0) + 1  # each full audit starts its asks further along the list
+    keyed = rotated([kc for kc in keyed if kc[0] not in prev], spin) + rotated([kc for kc in keyed if kc[0] in prev], spin)
     memo["landed"] = set()
     for key, (kind, name, text, at, ids) in keyed:
         mkey = item_key("landed " + kind + name + text)  # a changed deliverable is asked again
@@ -1047,8 +1049,8 @@ def unlanded(ledger, tables, now, days=UNLANDED_DAYS, memo=None):
         ids = {i.lower() if not i.startswith("#") else i for i in ids}
         if unlanded_covered(ids, covers):
             continue
-        landed, why = landing(ledger, text, budget)
-        if landed:
+        landed, why, final = landing(ledger, text, budget)
+        if landed and final:
             memo["landed"].add(mkey)
         if landed is None and key in prev:  # not reached this time: it stays flagged until gh says otherwise
             found.append(dict(prev[key], age=max(0.0, now - at), state="unlanded"))
@@ -1130,9 +1132,9 @@ def audit(ledger, days=DAYS, full=True, queues=(), now=None):
     clean, landed_keys = None, None
     if full:
         sessions, clean = session_rows(ledger, tables, days, now)
-        memo = dict(landed=state.get("landed"), prev={r["key"]: r for r in state.get("unlanded") or [] if r.get("key")})
+        memo = dict(landed=state.get("landed"), round=state.get("landed_round"), prev={r["key"]: r for r in state.get("unlanded") or [] if r.get("key")})
         lands = unlanded(ledger, tables, now, memo=memo)
-        landed_keys = sorted(memo["landed"])
+        landed_keys = dict(landed=sorted(memo["landed"]), round=memo["round"])
     else:  # the last full audit's session rows still stand, and so do its unlanded ones that no open row covers yet
         sessions = [dict(r, age=now - r["ended"]) for r in state.get("sessions") or [] if r.get("ended")]
         covers = open_covers(ledger, tables, now)
@@ -1436,7 +1438,7 @@ def run(ledger, days=DAYS, full=True, queues=()):
         state["full_at"] = found["at"]
         state["sessions"] = [dict(r, names=None) for r in found["rows"] + found["hidden"] if r["kind"] == "session"]
         state["unlanded"] = [r for r in found["rows"] + found["hidden"] if r["kind"] == "unlanded"]
-        state["landed"] = found["landed"]
+        state["landed"], state["landed_round"] = found["landed"]["landed"], found["landed"]["round"]
     late = {r["key"] for r in found["nag"]}
     state["quick"] = dict(at=found["at"], counts=found["counts"], queues=list(queues) or (state.get("quick") or {}).get("queues") or [],
                           nag=["%s %s: %s -> %s" % (r["key"], span(r["age"]), cell(r["what"], 130), (r.get("next") or "ask")
