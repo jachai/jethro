@@ -465,7 +465,9 @@ def segment_shape(argv):
                 return inner[0] if inner else None
             return None
         scripts = positional(args)
-        return scripts[0] if scripts else None
+        if not scripts:
+            return None
+        return " ".join([scripts[0]] + parallel_flags(args[args.index(scripts[0]) + 1:]))
     if prog in PLAIN_WORDS:
         return None
     if prog == "manage.py":
@@ -515,15 +517,17 @@ def segment_shape(argv):
         return " ".join([prog] + pos[:1] + parallel_flags(args))
     if first.endswith((".sh", ".py", ".bash", ".zsh")) or first.startswith(("./", "../")) or (
             "/" in first and not first.startswith("/usr/bin") and not first.startswith("/bin")):
-        return first
+        return " ".join([first] + parallel_flags(args))
     return None
 
 
 def seg_shape(segment):
-    """The shape of one segment. shlex is imported only for a segment with quotes, backslashes or a comment."""
+    """The shape of one segment. shlex is imported only for a segment with quotes or backslashes."""
     if is_plain_word(segment):
         return None
-    return segment_shape(words(segment) if re.search(r"['\"\\#]", segment) else segment.split())
+    if re.search(r"['\"\\]", segment):
+        return segment_shape(words(segment))
+    return segment_shape(re.sub(r"(^|\s)#.*", "", segment).split())  # a word starting with # starts a comment
 
 
 def command_steps(command):
@@ -544,6 +548,8 @@ def command_steps(command):
             bg.extend(lst + pipe)
             if pipe:
                 parts.append(" | ".join(pipe) + " &")
+            elif lst:
+                parts[-1] += " &"  # the list's last pipeline is plain: the mark goes on its last runner
             lst, pipe, pending = [], [], bool(bg)
             continue
         if pipe:
@@ -657,7 +663,8 @@ def estimate(shape, command, cfg, total_mb=None, ask=True):
     return update_learned(shape, heavy=heavy, est_mb=est, source=source, peaks=[], at=time.time())
 
 
-def record_peak(shape, peak_mb, cfg):
+def record_peak(shape, peak_mb, cfg, est_mb=0):
+    """Record a measured peak. est_mb is the estimate the run was admitted with: the floor for a container shape."""
     import time
     with Lock("learned.lock"):
         data = learned()
@@ -666,7 +673,7 @@ def record_peak(shape, peak_mb, cfg):
         est = max(peaks)
         if any(p.split()[:1] and p.split()[0] in CONTAINER_CLIENTS for p in re.split(r" [;|] ", shape)):
             # the client's tree is not the container's memory
-            est = max(est, int(entry.get("est_mb") or 0))
+            est = max(est, int(entry.get("est_mb") or 0), int(est_mb or 0))
         entry.update(peaks=peaks, est_mb=est, heavy=est >= int(cfg["heavy_mb"]), source="measured", at=time.time())
         data[shape] = entry
         write_json(path("learned.json"), data)
@@ -1037,7 +1044,7 @@ def run(argv, say=None):
     except OSError:
         pass
     if peak[0] > 0:
-        record_peak(shape, peak[0], cfg)
+        record_peak(shape, peak[0], cfg, est)
         say("machine-guard: peak %s (was est %s)" % (gb(peak[0]), gb(est)))
     return code if code >= 0 else 128 - code
 

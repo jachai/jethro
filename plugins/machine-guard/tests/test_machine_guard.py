@@ -121,6 +121,9 @@ class Shapes(Base):
         ("make -j", "make -j"),
         ("make -j build", "make build -j"),
         ("pytest -p xdist", "pytest"),
+        ("./train.sh -j16", "./train.sh -j 16"),
+        ("bash train.sh -j 1 data", "train.sh -j 1"),
+        ("bash -x train.sh", "train.sh"),
     ]
 
     def test_table(self):
@@ -157,6 +160,8 @@ class Shapes(Base):
         self.assertEqual(mg.command_key("pytest -n 2 | make"), "pytest -n 2 | make")
         self.assertEqual(mg.command_key("pytest -n 2 && make; ls"), "pytest -n 2 ; make")
         self.assertEqual(mg.command_key("pytest & pytest"), "pytest & ; pytest")
+        self.assertEqual(mg.command_key("pytest && true & pytest"), "pytest & ; pytest")
+        self.assertEqual(mg.command_key("pytest && true; pytest"), "pytest ; pytest")
         self.assertIsNone(mg.command_key("git status"))
 
     def test_redirection_is_not_a_separator(self):
@@ -165,7 +170,7 @@ class Shapes(Base):
 
 class Hook(Base):
     def test_plain_command_does_not_import_shlex(self):
-        for command in ("git status | wc", "docker ps", "docker compose logs -f web"):
+        for command in ("git status | wc", "docker ps", "docker compose logs -f web", "docker ps # list them"):
             code = ("import io, json, sys\nsys.path.insert(0, %r)\nbefore = 'shlex' in sys.modules\n"
                     "import machine_guard as mg\nev = dict(tool_name='Bash', tool_input=dict(command=%r))\n"
                     "out = io.StringIO()\nmg.hook(io.StringIO(json.dumps(ev)), out)\n"
@@ -354,6 +359,8 @@ class Peaks(Base):
         self.assertEqual(mg.record_peak("docker compose up", 3000, cfg)["est_mb"], 3000)
         mg.update_learned("pytest", heavy=True, est_mb=2048, source="model", peaks=[], at=time.time())
         self.assertEqual(mg.record_peak("pytest", 40, cfg)["est_mb"], 40)  # other shapes still follow the measure
+        entry = mg.record_peak("docker compose up ; pytest", 100, cfg, 4000)  # a new compound: admission floor
+        self.assertEqual((entry["est_mb"], entry["heavy"]), (4000, True))
 
 
 class Run(Base):
