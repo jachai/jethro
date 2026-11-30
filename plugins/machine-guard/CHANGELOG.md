@@ -18,3 +18,17 @@ All notable changes to this project are documented here. The format is based on
   command that does not fit right now is moved to the background, so the wait never hits the Bash tool's timeout.
 - `guard health`, `guard learned`, `guard forget`, `guard classify`, and a `block` mode that denies busy heavy
   commands instead of rewriting them.
+- `guard run --fg` (added by the hook to commands that stay in the foreground): waits in the queue at most
+  `fg_wait_s` (90) seconds, then exits 75 telling the caller to rerun in the background.
+- Commands are read the way the shell runs them: control words (`if`, `then`, `do`, `while`, `!`, `{`, `(`) are
+  stripped, segments joined by `|` or `&` add up their estimates while `&&`, `||`, `;` groups take the largest,
+  and parallelism flags (`-n`, `-j`, `--workers`, `--maxWorkers`, `--concurrency`...) stay in every shape.
+- A leading `cd DIR &&` stays outside the `guard run` wrapper, so the directory change survives (not when the
+  rest holds `;`, `||`, a single `&` or a newline: then the command is wrapped whole).
+
+### Changed
+
+- With no heavy job running, a job is admitted when free memory is at or above `min_free_pct` and swap is under
+  `max_swap_pct` right now, whatever its own estimate; before it was always admitted.
+- A measured peak never lowers a docker or podman estimate (the client's tree is not the container's memory).
+- The plain-command path no longer imports `shlex`.

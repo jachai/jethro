@@ -10,7 +10,9 @@ It is a `PreToolUse` hook on Claude's Bash tool plus one command, `guard`:
   The hook costs about 40 ms on them, most of it Python starting.
 - **Runner commands get a shape.** `pytest -n 4 tests/test_a.py` is `pytest -n 4`; `venv/bin/python manage.py
   test app --keepdb` is `manage.py test`; `npm run build -- --prod` is `npm run build`. Parallelism flags (`-n`,
-  `-j`, `--workers`) stay in the shape because they change how much memory a run takes.
+  `-j`, `--jobs`, `--workers`, `--maxWorkers`, `--parallel`, `--concurrency`) stay in the shape, with their
+  values and in every shape (also after `--`), because they change how much memory a run takes:
+  `npm test -- --workers=1` and `--workers=16` are different shapes.
 - **A new shape is guessed once.** The first time a shape is seen, one `claude -p` call on `haiku` (about 3 s,
   through your own login) estimates its peak memory. The guess is cached in `learned.json`.
 - **Then it is measured.** `guard run` samples the whole process tree's memory every second and keeps the peak.
@@ -20,7 +22,12 @@ It is a `PreToolUse` hook on Claude's Bash tool plus one command, `guard`:
   '<shape>' -- '<your command>'`. It starts when free memory stays at or above 30% after its estimate (plus what
   heavy jobs already running have not taken yet) and swap is under 90%. If it would have to wait, the hook also
   moves it to the background, so the wait never runs into the Bash tool's timeout, and tells you what it is
-  queued behind. A job too big for the budget still runs once nothing else heavy is running.
+  queued behind. A job too big for the budget still runs when nothing else heavy is running, as long as the
+  machine is healthy right now (free memory at or above 30%, swap under 90%); its own estimate is ignored then.
+- **A foreground run cannot hang.** The hook's choice is a preflight, so two hooks can both pick foreground. A
+  command that stays in the foreground is rewritten with `--fg`: `guard run --fg` waits in the queue for at most
+  `fg_wait_s` (90) seconds, then drops its ticket and exits 75 with "still queued after 90 s behind <job>; rerun
+  this command with run_in_background: true".
 
 ```
 $ guard health
@@ -52,7 +59,7 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
 
 | Command | What it does |
 |---|---|
-| `guard run [--est MB] [--shape S] -- CMD` | Waits for room, runs CMD (one argument runs through your `$SHELL -c`), records its peak, exits with its code |
+| `guard run [--est MB] [--shape S] [--fg] -- CMD` | Waits for room (with `--fg`, at most `fg_wait_s`, then exit 75), runs CMD (one argument runs through your `$SHELL -c`), records its peak, exits with its code |
 | `guard health [--json]` | Free memory, swap, level (green, yellow under 30% free, red under 15% or swap over 90%), heavy jobs, queue |
 | `guard learned [--json]` | Every shape this machine knows, with its estimate and where it came from (model, fallback, measured) |
 | `guard forget SHAPE` | Drops one shape, so the next run asks again |
@@ -75,14 +82,22 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
 | `model_timeout_s` | `20` | The hook gives up on the model after this and uses its fallback rules |
 | `reask_fallback_h` | `24` | A fallback guess is asked again after this |
 | `measure_light` | `true` | Wrap a light guess once so it gets measured |
+| `fg_wait_s` | `90` | How long a foreground `guard run --fg` waits in the queue before it exits 75 |
 
 ## How it decides
 
 - Free memory is macOS's `memory_pressure` free percentage, or `MemAvailable / MemTotal` from `/proc/meminfo` on
   Linux. Swap is `sysctl vm.swapusage` used/total, or `SwapTotal - SwapFree` on Linux.
-- A command line is split on `&&`, `||`, `;`, `|` and newlines; here-document bodies are skipped. Leading
-  `VAR=value`, `cd`, and wrappers (`rtk`, `timeout N`, `nice`, `env`, `time`, `uv run`, `poetry run`…) are
-  stripped. `bash -c '<cmd>'` is read inside. The command's estimate is its costliest runner segment.
+- A command line is split on `&&`, `||`, `;`, `|`, `&` and newlines; here-document bodies are skipped. Leading
+  `VAR=value`, `cd`, shell control words (`if`, `then`, `do`, `while`, `!`, `{`, `(`; a `for x in ...` line is
+  plain) and wrappers (`rtk`, `timeout N`, `nice`, `env`, `time`, `uv run`, `poetry run`…) are stripped.
+  `bash -c '<cmd>'` is read inside.
+- Segments joined by `|` or a single `&` run at the same time, so their estimates add up; groups joined by `&&`,
+  `||`, `;` or a newline run one after another, so the command's estimate is the largest group. The reported
+  shape is the costliest segment.
+- Docker and podman: the client's process tree is not the container's memory, so a measured peak never lowers
+  their learned estimate (it is still recorded). Detached containers (`up -d`, `run -d`) keep running after the
+  client exits and are not tracked after that.
 - When the model call fails: `pytest -n N` is N × 700 MB, `docker compose up/run/build` and scripts named like
   gates, regression, record, e2e or eval are 2 GB, anything else is 300 MB. The model is asked again a day later.
 - The model's `claude -p` call runs with no tools, no MCP servers, no session file, no settings and a 5-cent cap,
@@ -99,9 +114,15 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
   `Bash(pytest:*)` no longer matches, so you are asked. Don't add a blanket `Bash(guard run:*)` rule: it would
   allow anything wrapped.
 - **RTK and other rewrite hooks.** machine-guard reads the command as Claude wrote it and strips a leading `rtk`.
-  When two hooks rewrite the same call, Claude Code applies one of them; either way the command still runs.
-- **A `cd` inside a wrapped command** happens in `guard run`'s child shell, so it does not carry over to the next
-  Bash call.
+  Hooks run in parallel on the same input, so if RTK also rewrites a runner command the two rewrites cannot be
+  composed by either hook; Claude Code applies one of them and the command still runs. machine-guard sees through
+  an `rtk` prefix when RTK's rewrite runs first, in a later call.
+- **Block mode** (`"mode": "block"`) lets a command that fits run without registering it, so other sessions do
+  not see it in `running/`; the live free-memory reading still sees it once it runs.
+- **A leading `cd DIR &&`** stays outside the wrapper (`cd DIR && guard run ... -- '<rest>'`), so the directory
+  change carries over to the next Bash call. When the rest holds `;`, `||`, a single `&` or a newline, the shell
+  would group `cd DIR && a` apart from what follows, so the whole command is wrapped. A `cd` anywhere else inside a
+  wrapped command happens in `guard run`'s child shell and does not carry over.
 - **Background runs end with the session.** `guard run` keeps its child in the same process group and forwards
   SIGINT, SIGTERM and SIGHUP. Don't detach heavy runs with `nohup`, `&` or `setsid`: they would outlive the session
   and the queue would not see them.
