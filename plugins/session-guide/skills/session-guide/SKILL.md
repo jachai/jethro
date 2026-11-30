@@ -577,7 +577,8 @@ Guide context: <N>k (hand off at 120k)
 - Never poll with `sleep` or `--watch`. One CI read per wake.
 
 ### 8. Handoff (at 120k context, or when the user asks)
-1. Make the ledger current: every section, not just the log. Every question you still owe the user is a `waiting
+1. Make the ledger current: every section, not just the log. A ledger past about 1 MB: run `guide_title.py archive` first (old log
+   lines and closed rows move to `ledger-archive-<date>.md`; the hook reads the whole ledger on every prompt). Every question you still owe the user is a `waiting
    ask` row, every merge or command someone still owes a claim (§4), and every deliverable with no verdict a Results
    for you row: a successor reads those tables, not your
    intentions. Put a **Satisfied, not landed** list in the handoff block, the output of `python3 <skill dir>/scripts/guide_audit.py

@@ -78,7 +78,7 @@ def row_age(kind, cells, now):
 def split(ledger_lines, days, now):
     """(kept lines, {section heading: [moved lines]}, {section heading: (header, separator)}) for one ledger's lines."""
     t = gt()
-    kept, moved, heads, section, kind, header = [], {}, {}, "", None, True
+    kept, moved, heads, section, kind = [], {}, {}, "", None
     table_head = []
     i = 0
     while i < len(ledger_lines):

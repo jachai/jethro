@@ -5,6 +5,38 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-11-30
+
+### Added
+- **Satisfied is not landed.** A Satisfied verdict covers what the user saw, not where it lives. SKILL.md §4 (Results for
+  you) now has the guide write, in the same turn, an Open items row `land <deliverable>: <next step>` (owner + `closes:`)
+  for a deliverable that is on a branch with no PR, in a draft or open PR, in a local-only commit or on localhost, and
+  only lets the stream close its loose ends once it is where the user uses it. `guide_title.py result-answer ...
+  satisfied` prints "not landed: write the landing Open item now (owner + closes:)" for such a deliverable until
+  `--landing-row <key>` or `--landed "<evidence>"` is given; the verdict itself is always recorded.
+- `guide_audit.py`: a new `unlanded` check. Results rows satisfied in the last 14 days, and DONE sessions whose result
+  says pushed / no PR / draft, are checked with gh (the PR's state; the new `guide_gh.branch_state` for "this branch has
+  no PR"), and flagged "satisfied, not landed" when no open Open items row or reminder names them. Full audits compute
+  it; quick audits reuse it until an open row covers it. `audit --unlanded` prints only those rows (the handoff's list),
+  the hook line tells the guide to write each its landing row, and `set <key> done` hides one.
+- `NOT_DONE` also matches "no PR", "nothing merged", "no merge" and "local only", so "pushed, no PR, nothing merged" no
+  longer counts as a clean end of a session.
+- SKILL.md §4 Open items: every "don't touch it" / "does not take it" in a brief and every "found, not fixed" line in a
+  plan file (not only the ones in the message) gets an Open items row naming who merges it back. §8 Handoff: the block
+  carries a **Satisfied, not landed** list.
+- `guide_title.py archive [--days 3] [--dry-run]`: moves the ledger's log lines and closed Open items / Results /
+  Verifications / Claims rows older than N days into `ledger-archive-<date>.md` next to the ledger, keeping every table,
+  its header and every open row (Results keep satisfied rows 14 days and Verifications and Claims 7, which other checks
+  read). The audit finds the same rows before and after.
+
+### Changed
+- The prompt hook is cheaper and bounded. On a live 2.4 MB ledger a cold hook took 5.8 s (the old one timed out at 10 s
+  under memory pressure) and a warm one 1.2 s; now 2.8 s and 0.46 s. `decisions()` scanned the whole ledger once per
+  decision (3 s); it now reads the ledger once. The sessions, reminders, results and parsed tables are parsed once per
+  ledger version per process. The claims and finished checks run at most every 5 minutes in the hook
+  (`SESSION_GUIDE_HOOK_CHECK_MINUTES`, 0 = every prompt; a check that ran out of time is retried on the next prompt). The
+  hook's own budget is 6 s (was 7), and a watchdog ends it quietly 1.5 s after that instead of Claude Code's 10 s kill.
+
 ## [0.1.29] - 2026-11-30
 
 ### Fixed
