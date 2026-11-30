@@ -89,6 +89,7 @@ import os
 import re
 import sys
 import time
+from itertools import zip_longest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guide_title as gt  # noqa: E402
@@ -982,8 +983,10 @@ def landing(ledger, text, budget):
     # only when nothing merged
     if open_why or (soft_why and not merged_why):
         return False, "; ".join(open_why + soft_why), False
+    if merged_why and unchecked:
+        return None, "", False  # a reference was not reached: neither landed nor flagged now (a flagged row stays)
     if merged_why:
-        return True, "; ".join(merged_why), not (unchecked or branches)
+        return True, "; ".join(merged_why), not branches
     words = LANDING_WORDS.search(text)
     if words and (unchecked or not asked):
         return False, "says '%s' (gh unchecked)" % words.group(0), False
@@ -1038,7 +1041,9 @@ def unlanded(ledger, tables, now, days=UNLANDED_DAYS, memo=None):
     covers = open_covers(ledger, tables, now)
     keyed = [(item_key("unlanded " + c[0] + c[1]), c) for c in cands]
     spin = memo["round"] = int(memo.get("round") or 0) + 1  # each full audit starts its asks further along the list
-    keyed = rotated([kc for kc in keyed if kc[0] not in prev], spin) + rotated([kc for kc in keyed if kc[0] in prev], spin)
+    fresh = rotated([kc for kc in keyed if kc[0] not in prev], spin)
+    flagged = rotated([kc for kc in keyed if kc[0] in prev], spin)
+    keyed = [kc for pair in zip_longest(fresh, flagged) for kc in pair if kc]  # alternate: neither group starves the other
     memo["landed"] = set()
     for key, (kind, name, text, at, ids) in keyed:
         mkey = item_key("landed " + kind + name + text)  # a changed deliverable is asked again

@@ -24,7 +24,7 @@ All notable changes to this project are documented here. The format is based on
   merged, a PR link is covered by an open row naming its number, `--landed "<evidence>"` is kept in the verdict as
   `[landed: ...]` so the audit stops asking, and an audit spends at most six gh asks.
   Full audits run hours apart (gh's 10-minute cache is gone by then), so the audit remembers which deliverables gh
-  said merged (a merged PR is final, a branch can get a new PR), asks the not-yet-flagged ones first (each group starts further along every full audit) and keeps a flagged row it had no ask left for.
+  said merged (a merged PR is final, a branch can get a new PR), asks the not-yet-flagged ones first (each group starts further along every full audit, and the two groups take turns) and keeps a flagged row it had no ask left for.
   Known limit: a text naming one merged PR and another closed without merge counts as landed (a closed PR is usually
   replaced by the merged one).
 - `NOT_DONE` also matches "no PR", "nothing merged", "no merge" and "local only", so "pushed, no PR, nothing merged" no
