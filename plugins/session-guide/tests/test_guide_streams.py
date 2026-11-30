@@ -273,6 +273,20 @@ class LaunchTest(Case):
         self.assertEqual(self.registry()["billing"]["sessions"], [LEAD, NEXT])
         self.assertEqual(self.title(NEXT, "lead (2)"), "🟧🟧 (g) 🏠 lead (2)")
 
+    def test_the_name_carries_the_streams_icon_from_the_first_moment(self):
+        self.billing()
+        fake = os.path.join(self.cfg, "fake_claude.py")
+        self.put(fake, "import json, os, sys\nprint('backgrounded \\u00b7 %s')\n"
+                       "json.dump(sys.argv[1:], open(os.path.join(os.environ['CLAUDE_CONFIG_DIR'], 'argv.json'), 'w'))\n"
+                       % NEXT[:8])
+        self.put(os.path.join(self.cfg, "jobs", NEXT[:8], "state.json"), json.dumps(dict(sessionId=NEXT, name="next")))
+        r = self.run_script("launch", "--stream", "billing", "--", "You are 'lead (2)', go",
+                            SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake),
+                            SESSION_GUIDE_GUIDED_PREFIX="\U0001f7e7\U0001f7e7 (g) ")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        argv = json.loads(self.get(os.path.join(self.cfg, "argv.json")))
+        self.assertEqual(argv[argv.index("--name") + 1], "\U0001f7e7\U0001f7e7 (g) \U0001f3e0 lead (2)")
+
     def test_a_successor_keeps_the_stream_of_a_closed_predecessor(self):
         self.billing()
         self.put(gt.marker(LEAD), "done\n")
