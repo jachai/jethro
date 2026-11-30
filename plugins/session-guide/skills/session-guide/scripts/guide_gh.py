@@ -4,6 +4,8 @@
     pr_state(number, repo, cache=None, now=None)
         -> {"state": "OPEN" | "MERGED" | "CLOSED", "mergedAt": "<ISO time>" or None}, or None
     repo_for(ledger, text="", number=None) -> "owner/name" or None
+    branch_state(branch, repo, cache=None, now=None)
+        -> {"state": "OPEN" | "MERGED" | "CLOSED" | "NONE"}, or None   (the newest PR whose head is the branch; NONE: no PR)
     set_budget(seconds=None)                  one overall deadline for every gh call this process makes
 
 pr_state runs `gh pr view <number> --repo <owner/name> --json state,mergedAt`, 5 s at most. It needs the repo: with
@@ -204,6 +206,68 @@ def ask_gh(number, repo, timeout=TIMEOUT):
         return None
     merged = got.get("mergedAt") or None
     return {"state": state, "mergedAt": str(merged) if merged else None}
+
+
+def ask_branch(branch, repo, timeout=TIMEOUT):
+    """gh's answer for the PRs whose head is `branch`: {"state": newest PR's state or NONE}; None on a failure; CUT when
+    the budget ran out."""
+    if shutil.which("gh") is None:
+        return None
+    cmd = ["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--limit", "5",
+           "--json", "state,number"]
+    env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+    except subprocess.TimeoutExpired:
+        return CUT if timeout < TIMEOUT else None
+    except (OSError, ValueError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        got = json.loads(out.stdout or "")
+    except ValueError:
+        return None
+    if not isinstance(got, list):
+        return None
+    states = [str(g.get("state") or "").upper() for g in got if isinstance(g, dict)]
+    states = [s for s in states if s in STATES]
+    # one merged PR means the work landed; else an open one; else a closed one; else no PR at all
+    for want in ("MERGED", "OPEN", "CLOSED"):
+        if want in states:
+            return {"state": want}
+    return {"state": "NONE"}
+
+
+def branch_state(branch, repo=None, cache=None, now=None):
+    """{"state": "OPEN" | "MERGED" | "CLOSED" | "NONE"} for the PRs headed by `branch` in `repo`, or None when there is
+    no repo, the branch name is odd, gh is off, missing, fails or times out, or the budget is spent. Same cache and
+    budget as pr_state."""
+    try:
+        branch, repo = (branch or "").strip(), (repo or "").strip()
+        if not enabled() or not re.match(r"^[\w][\w./-]*$", branch) or not re.match(r"^%s$" % NAME, repo):
+            return None
+        now = time.time() if now is None else float(now)
+        path = cache or cache_path()
+        key = "%s@%s" % (repo.lower(), branch)
+        data = load_cache(path)
+        hit = data.get(key)
+        if isinstance(hit, dict) and 0 <= now - float(hit.get("at", 0)) < CACHE_SECONDS:
+            answer = hit.get("answer")
+            return dict(answer) if isinstance(answer, dict) and answer.get("state") in STATES + ("NONE",) else None
+        left = budget_left()
+        if left is not None and left <= 0.05:
+            return None
+        answer = ask_branch(branch, repo, TIMEOUT if left is None else min(TIMEOUT, left))
+        if answer is CUT:
+            return None
+        if answer is None and shutil.which("gh") is None:
+            return None
+        data[key] = {"at": now, "answer": answer}
+        save_cache(path, data, now)
+        return answer
+    except Exception:  # fail open
+        return None
 
 
 def pr_state(number, repo=None, cache=None, now=None):

@@ -41,6 +41,41 @@ class GhBase(unittest.TestCase):
         return mock.patch.object(guide_gh.subprocess, "run", side_effect=list(answers))
 
 
+class BranchStateTest(GhBase):
+    def ask(self, out, branch="guide/x", repo="acme/widgets"):
+        with self.run_gh(done(out)) as run:
+            got = guide_gh.branch_state(branch, repo, cache=self.cache, now=NOW)
+        return got, run
+
+    def test_no_pr_for_the_branch(self):
+        got, run = self.ask("[]")
+        self.assertEqual(got, {"state": "NONE"})
+        self.assertEqual(run.call_args[0][0], ["gh", "pr", "list", "--repo", "acme/widgets", "--head", "guide/x",
+                                               "--state", "all", "--limit", "5", "--json", "state,number"])
+
+    def test_merged_beats_open_beats_closed(self):
+        self.assertEqual(self.ask('[{"state":"CLOSED"},{"state":"OPEN"},{"state":"MERGED"}]')[0], {"state": "MERGED"})
+        os.remove(self.cache)
+        self.assertEqual(self.ask('[{"state":"CLOSED"},{"state":"OPEN"}]')[0], {"state": "OPEN"})
+        os.remove(self.cache)
+        self.assertEqual(self.ask('[{"state":"CLOSED"}]')[0], {"state": "CLOSED"})
+
+    def test_cached_and_fail_open(self):
+        self.ask("[]")
+        with self.run_gh() as run:
+            self.assertEqual(guide_gh.branch_state("guide/x", "acme/widgets", cache=self.cache, now=NOW + 5), {"state": "NONE"})
+        run.assert_not_called()
+        for bad in (dict(branch="", repo="acme/widgets"), dict(branch="a b", repo="acme/widgets"), dict(branch="x", repo="")):
+            with self.run_gh() as run:
+                self.assertIsNone(guide_gh.branch_state(cache=self.cache, now=NOW, **bad))
+            run.assert_not_called()
+        os.remove(self.cache)
+        self.assertIsNone(self.ask("not json")[0])
+        os.remove(self.cache)
+        with self.run_gh(done("", 1)):
+            self.assertIsNone(guide_gh.branch_state("guide/y", "acme/widgets", cache=self.cache, now=NOW))
+
+
 class PrStateTest(GhBase):
 
     def test_open_pr_with_repo(self):

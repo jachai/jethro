@@ -192,7 +192,12 @@ item as "whenever you want" or FYI.
    for the next round of the interview.
 4. On the answer: write the owner into the row, relay the action to that session (or start the new session, §6), and
    log it. A "no" removes the row or makes the user its owner, as the user says.
-5. **Say what closes it, when you write it.** An Open items row or a reminder that ends with a known event carries a
+5. **Written promises of "someone else will fold it back".** Every "don't touch it" or "does not take it" you write
+   into a brief (a branch, a file or a stream a lead must leave alone), and every "found, not fixed" line in a plan
+   file (not only the ones in the worker's message), gets an Open items row in the same turn that names who merges it
+   back and when, with a `closes:` tag. When you rule on a PLAN READY or a proposal, copy those plan-file lines to
+   Open items before you answer.
+6. **Say what closes it, when you write it.** An Open items row or a reminder that ends with a known event carries a
    `closes:` tag: `closes: pr:owner/name#N` (gh says merged; a bare `#N` only works when the `Scope:` line names one
    repo), `result:<artifact id>` (its Results row is satisfied),
    `ticket:<ID>` (a satisfied Results row or a closing Decision names it) or `session:<id8>` (its Sessions row is
@@ -210,7 +215,16 @@ a PR ready for them) is not done until the user has seen it and said so.
 2. The user's verdict comes in the round's one batched question (§4, Bookkeeping answers itself): ticked is Satisfied;
    Change it and Drop it are the user's own words. Record it: `guide_title.py result-answer "<deliverable>"
    satisfied|change|drop|not-looked`. A deliverable is DONE only on the user's Satisfied; a default never writes a verdict.
-   - Satisfied: the stream may close its loose ends and go DONE.
+   - Satisfied: the verdict covers what the user saw, not where it lives. If the deliverable is code or a page that is
+     not yet where the user will use it (a branch with no PR, a draft or open PR, a local-only commit, a page only on
+     localhost), write in the same turn an Open items row `land <deliverable>: <next step: PR into X / merge into the
+     stage branch / deploy to staging>`, with an owner (the stream's lead, else ASK) and a `closes:` tag, and print it
+     in this turn's status. `result-answer ... satisfied` says "not landed" for such a deliverable until you give
+     `--landing-row <key>` (that row) or `--landed "<evidence>"` (it is already where the user uses it). Only a
+     deliverable that is already where the user uses it lets the stream close its loose ends and go DONE. The audit's
+     `unlanded` check (`guide_audit.py audit --unlanded`) lists every satisfied deliverable of the last 14 days, and
+     every DONE session whose result says pushed, no PR or draft, whose PR is still open or whose branch has no PR, with no
+     open row naming it.
    - Change it: the change goes to its worker (or a successor) as the stream's next step, with `--note`; when it is
      delivered again, run `result` again and ask again.
    - Drop it: the stream is dropped; its worker closes.
@@ -566,7 +580,9 @@ Guide context: <N>k (hand off at 120k)
 1. Make the ledger current: every section, not just the log. Every question you still owe the user is a `waiting
    ask` row, every merge or command someone still owes a claim (§4), and every deliverable with no verdict a Results
    for you row: a successor reads those tables, not your
-   intentions. Then run `python3 <skill dir>/scripts/guide_audit.py audit <ledger>`: it rewrites `STATE.md`, the
+   intentions. Put a **Satisfied, not landed** list in the handoff block, the output of `python3 <skill dir>/scripts/guide_audit.py
+   audit <ledger> --unlanded`, each with its landing Open items row (or "no row yet: write it first"). Check that
+   every "Open with Jonathan" line in the previous handoff is carried over or marked closed. Then run `python3 <skill dir>/scripts/guide_audit.py audit <ledger>`: it rewrites `STATE.md`, the
    file your successor reads first, and what it still lists is what you are handing over undone, so say so in the
    handoff prompt ("12 idle decided items, oldest 4 d: see STATE.md").
 2. Run the gate: `python3 <skill dir>/scripts/guide_title.py retire --check`. It runs reconcile and exits 1 while a

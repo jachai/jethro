@@ -49,7 +49,16 @@ def fake_gh(answers, calls=None):
         calls.append((int(str(number).lstrip("#")), repo))
         return answers.get(int(str(number).lstrip("#")))
 
+    module.branches = {}  # branch -> {"state": ...}: what branch_state answers
+
+    def branch_state(branch, repo=None, cache=None, now=None):
+        if not repo:
+            return None
+        calls.append((branch, repo))
+        return module.branches.get(branch)
+
     module.pr_state = pr_state
+    module.branch_state = branch_state
     module.repo_for = real_gh.repo_for
     module.set_budget = lambda seconds=None: seconds
     return module
@@ -98,7 +107,9 @@ class AuditCase(unittest.TestCase):
         os.environ["SESSION_GUIDE_PS_FILE"] = os.devnull
         self.gh = {}  # PR number -> {"state", "mergedAt"}: what the fake guide_gh answers
         self.gh_calls = []  # (number, repo) of every PR the fake was asked about
-        modules = mock.patch.dict(sys.modules, guide_gh=fake_gh(self.gh, self.gh_calls))
+        self.fake = fake_gh(self.gh, self.gh_calls)
+        self.branches = self.fake.branches  # branch -> {"state": "OPEN" | "MERGED" | "CLOSED" | "NONE"}
+        modules = mock.patch.dict(sys.modules, guide_gh=self.fake)
         modules.start()
         self.addCleanup(modules.stop)
         self.ledger = os.path.join(self.cfg, "session-guide", "t", "ledger.md")
@@ -497,6 +508,123 @@ class SessionRowsTest(AuditCase):
         self.assertEqual(quick["counts"]["sessions"], 1)
         self.assertEqual([r["key"] for r in quick["rows"] if r["kind"] == "session"], ["aaaaaa"])
         self.assertEqual(self.real()["counts"]["sessions"], 1)
+
+
+class UnlandedTest(AuditCase):
+    """A Results row the user was satisfied with, or a DONE session, whose deliverable is not where the user will use it."""
+    RESULTS_HEAD = ["| Deliverable | Link | Delivered | Asked | Answer |", "|---|---|---|---|---|"]
+
+    def results(self, *rows, **kw):
+        head = ["Scope: acme/widgets", "", "## Results for you"] + self.RESULTS_HEAD + list(rows)
+        self.make(head=head, open_=kw.pop("open_", []), **kw)
+
+    def satisfied(self, name, link, days_ago=1, answer="satisfied"):
+        return "| %s | %s | %s | %s | %s %s |" % (name, link, stamp(days_ago * 24 + 1), stamp(days_ago * 24),
+                                                  answer, stamp(days_ago * 24 - 1 if days_ago else 0))
+
+    def audit_cli(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(ga.main(["audit", self.ledger, "--unlanded"]), 0)
+        return out.getvalue()
+
+    def unlanded(self, found):
+        return [r for r in found["rows"] + found["hidden"] if r["kind"] == "unlanded"]
+
+    def test_satisfied_deliverable_with_an_open_pr_is_flagged(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70"))
+        row, = self.unlanded(self.audit(full=True))
+        self.assertIn("PR #70 is open", row["why"])
+        self.assertIn("satisfied, not landed: 'lot page'", row["what"])
+        self.assertEqual(row["state"], "unlanded")
+        self.assertIn("land lot page", row["next"])
+
+    def test_a_merged_pr_is_landed(self):
+        self.gh[70] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
+        self.results(self.satisfied("lot page", "PR #70"))
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_a_branch_with_no_pr_is_flagged_and_a_merged_one_is_not(self):
+        self.branches["guide/lot-page"] = {"state": "NONE"}
+        self.results(self.satisfied("lot page", "branch guide/lot-page @ a1b2c3d"))
+        row, = self.unlanded(self.audit(full=True))
+        self.assertIn("guide/lot-page has no PR", row["why"])
+        self.assertIn(("guide/lot-page", "acme/widgets"), self.gh_calls)
+        self.branches["guide/lot-page"] = {"state": "MERGED"}
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_an_open_row_that_names_it_covers_it(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70"), open_=["| land lot page: merge #70 | lead [3fa9c1] | closes: pr:#70 |"])
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+        self.results(self.satisfied("lot page", "PR #70"), open_=["| land the page | lead [3fa9c1] | ASK |"],
+                     waiting=["| lead [3fa9c1] | merge it | 11-18 | 11-20 |"])
+        self.assertEqual(len(self.unlanded(self.audit(full=True))), 1)  # nothing names it
+        self.results(self.satisfied("lot page", "PR #70"), waiting=["| lead [3fa9c1] | merge #70 | 11-18 | 11-20 |"])
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_only_recent_satisfied_rows_count(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("old page", "PR #70", days_ago=20), self.satisfied("page", "PR #70", answer="change it"),
+                     "| unanswered | PR #70 | %s | %s | |" % (stamp(5), stamp(5)))
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_words_alone_flag_when_gh_cannot_say(self):
+        self.results(self.satisfied("tree page", "http://localhost:3000/lots"), self.satisfied("report", "https://claude.ai/artifact/x"))
+        row, = self.unlanded(self.audit(full=True))
+        self.assertIn("localhost", row["why"])
+        self.assertIn("gh unchecked", row["why"])
+
+    def test_a_done_session_that_pushed_with_no_pr_is_flagged(self):
+        self.gh_calls.clear()
+        self.branches["guide/fix"] = {"state": "NONE"}
+        self.make(head=["Scope: acme/widgets"], sessions=[session_row("fixer", "aaaaaa", "DONE")])
+        self.transcript("aaaaaa", ago=3 * 3600, said="result: DONE pushed branch guide/fix, no PR")
+        row, = self.unlanded(self.audit(full=True))
+        self.assertEqual((row["label"], row["state"]), ("fixer", "unlanded"))
+        self.assertIn("guide/fix has no PR", row["why"])
+        self.make(head=["Scope: acme/widgets"], sessions=[session_row("fixer", "aaaaaa", "DONE")])
+        self.transcript("aaaaaa", ago=3 * 3600, said="result: DONE merged #9")
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_a_quick_audit_keeps_the_last_full_audits_rows_until_an_open_row_covers_them(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
+        self.assertEqual(ga.run(self.ledger, full=False)["counts"]["unlanded"], 1)
+        self.results(self.satisfied("lot page", "PR #70", days_ago=0), open_=["| land lot page: merge #70 | lead [3fa9c1] | ASK |"])
+        self.assertEqual(ga.run(self.ledger, full=False)["counts"]["unlanded"], 0)
+
+    def test_set_done_hides_a_row_and_the_hook_and_summary_name_it(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        found = ga.run(self.ledger)
+        self.assertIn("1 satisfied deliverable(s) not landed", ga.summary(found))
+        self.assertIn("satisfied with are not landed", ga.hook_context(self.ledger))
+        key = self.unlanded(found)[0]["key"]
+        ga.main(["set", key, "done", "landed in stage", "--ledger", self.ledger])
+        self.assertEqual(ga.run(self.ledger, full=False)["counts"]["unlanded"], 0)
+
+    def test_cli_unlanded_prints_only_those_rows(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        out = self.audit_cli()
+        self.assertIn("satisfied, not landed: 'lot page'", out)
+        self.assertNotIn("AUDIT", out)
+        self.results()
+        self.assertEqual(self.audit_cli().strip(), "Satisfied, not landed: none.")
+
+
+class NotDoneTest(unittest.TestCase):
+    def test_no_pr_and_nothing_merged_are_not_finished(self):
+        for text in ("pushed, no PR, nothing merged", "committed locally, no merge", "local only", "no PR yet",
+                     "pushed branch x; nothing was merged", "local-only page"):
+            self.assertTrue(ga.NOT_DONE.search(text), text)
+
+    def test_clean_results_stay_clean(self):
+        for text in ("done, merged #12", "no PR needed: a read-only report", "no process left running"):
+            self.assertFalse(ga.NOT_DONE.search(text), text)
 
 
 class RankingTest(AuditCase):

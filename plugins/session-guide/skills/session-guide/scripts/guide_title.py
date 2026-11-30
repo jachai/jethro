@@ -41,7 +41,10 @@
     python3 guide_title.py result "<deliverable>" <link> [--from "<title [id6]>"]
                                                                a finished deliverable for the user: asks for a verdict
     python3 guide_title.py result-answer "<deliverable>" <satisfied | change | drop | not-looked> [--note "…"]
-                                                               [--every <hours>]   the user's verdict (not-looked: ask again)
+                                                               [--every <hours>] [--landed "<evidence>" | --landing-row
+                                                               <key>]   the user's verdict (not-looked: ask again);
+                                                               satisfied on a branch / draft / local deliverable prints
+                                                               "not landed" until one of the two is given
     python3 guide_title.py results-defer [--ledger <path>]     every due result: not looked yet, at its own cadence
     python3 guide_title.py followups [<ledger>] [--days 3] [--reviewed]   recent fixes/deployments with no verification
     python3 guide_title.py verification <thing> <result> ["<evidence>"]   record one: proposed, running, verified,
@@ -216,6 +219,12 @@ OWED = "owed question"  # first cell of a waiting row for a question the guide o
 RESULTS_SECTION = "## Results for you"
 RESULTS_TABLE = ["| Deliverable | Link | Delivered | Asked | Answer |\n", "|---|---|---|---|---|\n"]
 ANSWERS = ("satisfied", "change", "drop", "not-looked")
+# A deliverable that is not yet where the user will use it: a branch, a draft or open PR, a local commit, a localhost
+# page. `result-answer ... satisfied` on such a row says so, and guide_audit's `unlanded` check looks for the same words.
+LANDING_WORDS = re.compile(r"\b(?:pushed|no pr|draft (?:pr|pull)|(?:as|in|is) (?:a )?draft|nothing (?:was )?merged|"
+                           r"not merged|no merge|local[- ]only|localhost|side branch|local commit|not pushed)\b|file://",
+                           re.I)
+LANDING_HINT = re.compile(r"\bbranch\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b|127\.0\.0\.1|\bdraft\b|\blocal\b", re.I)
 RESULT_HOURS = 1  # "haven't looked yet": ask again this often, unless the user picks another cadence
 UNANSWERED = "\u2014"  # the Answer cell until the user answers
 ASK_AGAIN = re.compile(r"ask again (\d{4}-\d\d-\d\d \d\d:\d\d)(?: \(every ([\d.]+) h\))?")
@@ -1655,9 +1664,36 @@ def cmd_result_answer(args):
         text += ": " + note if note else ""
         said = {"satisfied": "the stream can close its loose ends", "change": "send the change to its worker; a repeat "
                 "`result` asks again", "drop": "dropped"}[answer]
+        if answer == "satisfied":
+            said = landing_note(ledger, row, note, args)
     write_result(ledger, key, [row["deliverable"], row["link"], row["delivered"], asked, text])
     print("%s: %s; %s" % (row["deliverable"], text, said))
     return 0
+
+
+def landing_note(ledger, row, note, args):
+    """What `result-answer ... satisfied` says about where the deliverable lives. "Satisfied" covers what the user saw,
+    not where it lives: a deliverable on a branch, a draft or open PR, a local commit or a localhost page needs a 'land
+    it' Open items row (owner + closes:) in the same turn, and this prints that until --landed or --landing-row says
+    otherwise. It never refuses the verdict: that is the user's."""
+    if getattr(args, "landed", None):
+        return "the stream can close its loose ends: landed (%s)" % " ".join(args.landed.split())
+    if getattr(args, "landing_row", None):
+        want = args.landing_row.strip().lower()
+        audit = audit_module()
+        rows = audit.open_rows(ledger) if audit else []
+        hit = next((r for r in rows if r[1].lower() == want or want in r[2].lower()), None)
+        if not hit:
+            raise SystemExit("--landing-row %r matches no open Open items row or reminder; write the row first" % want)
+        return "the stream waits on its landing row %s: %s" % (hit[1], " ".join(hit[2].split())[:90])
+    text = " ".join((row["deliverable"], row["link"], note))
+    if LANDING_WORDS.search(text) or LANDING_HINT.search(text):
+        return ("not landed: write the landing Open item now (owner + closes:), 'land %s: <next step>', then say so with "
+                "--landing-row <key> (or --landed \"<evidence>\" when it is already where the user will use it); the "
+                "stream does not close its loose ends until then" % row["deliverable"][:50])
+    return ("the stream can close its loose ends only if the deliverable is already where the user will use it; if it "
+            "is a branch, a draft or open PR, a local commit or a localhost page, write its 'land it' Open item now "
+            "(owner + closes:)")
 
 
 def cmd_results_defer(args):
@@ -1667,7 +1703,7 @@ def cmd_results_defer(args):
     due = results_status(ledger)["due"]
     for row in due:
         cmd_result_answer(argparse.Namespace(ledger=ledger, deliverable=row["deliverable"], answer="not-looked",
-                                             every=None, note=None))
+                                             every=None, note=None, landed=None, landing_row=None))
     if not due:
         print("No result is due.")
     return 0
@@ -2758,6 +2794,9 @@ def main(argv=None):
     answer.add_argument("--note", help="what to change, or why it was dropped")
     answer.add_argument("--every", type=float, help="not-looked: ask again every this many hours (default %s)"
                                                     % RESULT_HOURS)
+    answer.add_argument("--landed", help="satisfied: the evidence the deliverable is already where the user will use it "
+                                         "(merged PR, deployed URL)")
+    answer.add_argument("--landing-row", help="satisfied: the key or words of the open Open items row that lands it")
     answer.add_argument("--ledger")
     defer = sub.add_parser("results-defer", help="every due Results row becomes not-looked-yet at its own cadence")
     defer.add_argument("--ledger")
