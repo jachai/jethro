@@ -12,9 +12,10 @@ Named after Jethro, who told Moses to stop judging every case himself and hand t
 | session-titles | Titles each session `<origin> · <focus>`: where it started, plus a few words for what it is doing now | [plugins/session-titles](plugins/session-titles) |
 | session-sweep | Closes background sessions that are done, handed off or abandoned, after asking about the unclear ones | [plugins/session-sweep](plugins/session-sweep) |
 | session-guide | Makes one session the guide across parallel sessions: one ledger, relayed decisions, handoffs | [plugins/session-guide](plugins/session-guide) |
+| machine-guard | Queues heavy Bash commands (test suites, builds, containers) until they fit in memory, and learns each command's real peak | [plugins/machine-guard](plugins/machine-guard) |
 | artifact-explorer | A catalog of your claude.ai artifacts on your own machine: one local page to search, sort and reopen everything you made or were sent | [plugins/artifact-explorer](plugins/artifact-explorer) |
 | fancy-questions | Turns open questions for one decider into a one-card-at-a-time claude.ai artifact, then collects the answers | [plugins/fancy-questions](plugins/fancy-questions) |
-| jethro | Installs the five plugins above | [plugins/jethro](plugins/jethro) |
+| jethro | Installs the six plugins above | [plugins/jethro](plugins/jethro) |
 
 The examples below use made-up sessions and invented data.
 
@@ -38,7 +39,8 @@ More: [plugins/session-titles/README.md](plugins/session-titles/README.md)
 
 Closes the background sessions you have moved on from: ones that handed off to a newer session, ones
 finished a day ago, and (after asking you) ones left waiting on an answer you will never give. It runs
-on demand and every 12 hours, and closing can be undone.
+on demand and every 12 hours, and closing can be undone. Every 30 minutes it also stops closed sessions
+that still hold memory.
 
 ```
 $ session-sweep scan --all
@@ -72,6 +74,22 @@ A day with the guide, in `claude agents`, the guide's own chat and [claude-top](
 <img src="plugins/session-guide/docs/screenshots/story.gif" width="760" alt="Animated walkthrough: a guide session starts three workers with stream icons, interviews you on a worker's question, relays the decision, hands off a full worker, reports status, and runs in away mode">
 
 More: [plugins/session-guide/README.md](plugins/session-guide/README.md)
+
+### machine-guard
+
+Stops parallel sessions from running the machine out of memory. A hook on Claude's Bash tool lets plain
+commands through, gives runner commands (pytest, manage.py, npm, make, docker, scripts) a shape, guesses a new
+shape's peak memory once with a small model, and measures the real peak every time it runs. A heavy command
+waits in a queue, in the background, until free memory stays above 30% with it running.
+
+```
+$ guard health
+green · free 43% · swap 75% · heavy jobs 1 · queue 1
+  running pytest -n 4 pid 51234 since 10:12, 2.1 GB now, est 2.6 GB, 4m
+  waiting manage.py test pid 51410, est 1.8 GB
+```
+
+More: [plugins/machine-guard/README.md](plugins/machine-guard/README.md)
 
 ### artifact-explorer
 
@@ -131,11 +149,12 @@ or any of the plugins on their own:
 /plugin install session-titles@jethro
 /plugin install session-sweep@jethro
 /plugin install session-guide@jethro
+/plugin install machine-guard@jethro
 /plugin install artifact-explorer@jethro
 /plugin install fancy-questions@jethro
 ```
 
-The shell form is the same with `claude plugin install`. `jethro@jethro` installs the five as
+The shell form is the same with `claude plugin install`. `jethro@jethro` installs the six as
 dependencies. While it is enabled, its members cannot be disabled one by one: to leave one out,
 uninstall `jethro@jethro` and install the plugins you want by name.
 
@@ -156,6 +175,8 @@ is changed on install. The rest is asked for the first time a plugin needs it:
 | session-guide | `UserPromptSubmit` and `SessionStart` hooks (`guide_title.py hook`) | Re-apply the guide's pinned title and the managed and watched markers | Registered by the plugin; nothing to add. The hook prints nothing in any other session |
 | session-guide | `SendMessage` and `ListAgents` between your local sessions | How the guide and its workers talk | Nothing to allow. If you run a cost guard that caps messages to one agent, exempt messages to other top-level sessions |
 | session-guide | `claude stop <id>` | Stops a worker that is stuck on a prompt | Optional. The guide hands you `! claude stop <id>` to run yourself; if you add an allow rule for it, keep each stop in a Bash call of its own |
+| machine-guard | `PreToolUse` (Bash) hook (`scripts/machine_guard.py hook`) | Rewrites heavy commands to `guard run …` so they queue until they fit in memory; plain commands pass untouched | Registered by the plugin; nothing to add. The rewritten command is permission-checked as written: auto mode judges it, an allow rule like `Bash(pytest:*)` no longer matches it. Don't add a blanket `Bash(guard run:*)` |
+| machine-guard | One small `claude -p` call per new command shape, through your own login, on `haiku` | Guesses a new shape's peak memory once; measured runs replace the guess | Nothing to allow. Settings: `~/.claude/machine-guard/config.json` |
 | artifact-explorer | `Bash(sh "*/artifact-explorer/*/bin/ae" *)` and `Bash(sh */artifact-explorer/*/bin/ae *)` | Each `ae` call runs without a prompt, and the background describer can start | `permissions.allow` in `~/.claude/settings.json`. `/artifact-explorer:setup` offers to add both and writes them only on a yes |
 | artifact-explorer | Artifact tool reads of your artifact list and your own artifacts | Builds the catalog and the descriptions | Asked in setup. claude.ai may show its own consent prompt. Artifacts others shared with you are read only when you run `/artifact-explorer:refresh` yourself |
 | artifact-explorer | `PostToolUse` (Artifact) and `SessionStart` hooks, and a silent watcher monitor | Record each publish, read and open, and rebuild the page every `watch_interval` minutes (10 by default) | Registered by the plugin (`hooks/hooks.json`, `monitors/monitors.json`); nothing to add |
@@ -171,6 +192,8 @@ is changed on install. The rest is asked for the first time a plugin needs it:
   shows what it would close, asks about the unclear ones and installs the 12-hour job.
 - **session-guide**: in the session you want as the guide, run `/session-guide:session-guide` and name
   your streams. In each worker you want managed, run `/session-guide:session-guide join`.
+- **machine-guard**: nothing to do. `guard health` shows free memory and what is queued; `guard learned` what
+  it has learned.
 - **artifact-explorer**: run `/artifact-explorer:setup`. It prints the version it runs and asks
   everything in one message: the two allow rules above, the first refresh and a one-row describer test.
   Then it opens the page. `/artifact-explorer:open` opens it again later.
@@ -189,6 +212,7 @@ claude plugin list                 # each plugin shows "Status: ✔ enabled"
   `session-sweep scan` shows what it would do and changes nothing.
 - session-guide: the guide's title turns to `🟥🟥 Sessions Manager · <ledger> (...) 🟥🟥`, and managed
   workers start with `🟧🟧 (g) `.
+- machine-guard: `guard classify 'pytest -n 4'` says what the hook would do, `guard health` prints the level.
 - artifact-explorer: the first step of `/artifact-explorer:setup` runs `ae doctor`. It prints the
   version this window runs, the installed version and the marketplace version, and says MISMATCH when
   they differ.
@@ -213,7 +237,7 @@ has its own version, `CHANGELOG.md` and release tags (`<plugin>--v<version>`).
 ### Uninstall or roll back
 
 ```
-claude plugin uninstall jethro@jethro            # the bundle; its five plugins stay installed
+claude plugin uninstall jethro@jethro            # the bundle; its six plugins stay installed
 claude plugin prune                              # removes the auto-installed plugins nothing needs now (asks first; -y in a script)
 claude plugin uninstall session-titles@jethro    # or one plugin by name
 claude plugin marketplace remove jethro          # after the last plugin
