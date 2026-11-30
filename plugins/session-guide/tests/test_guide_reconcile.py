@@ -64,7 +64,8 @@ class ReconcileBase(unittest.TestCase):
         os.makedirs(os.path.dirname(self.ledger))
         self.write_ledger(LEDGER)
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "SESSION_GUIDE_GRACE_MINUTES",
-                                                                 "SESSION_GUIDE_CLAUDE")}
+                                                                 "SESSION_GUIDE_CLAUDE", "SESSION_GUIDE_GUIDED_PREFIX",
+                                                                 "SESSION_GUIDE_WATCHED_PREFIX")}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_AUDIT_HOURS="0", SESSION_GUIDE_FOLLOWUP_HOURS="0",
                    SESSION_GUIDE_GH="0", PYTHONDONTWRITEBYTECODE="1",
                    SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull)  # macOS python caches bytecode under HOME
@@ -692,6 +693,46 @@ class LaunchTest(ReconcileBase):
         self.assertIn("launched [e2e2e2e2] %s" % self.SID, r.stdout)
         self.assertIn("[e2e2e2] | MANAGED", r.stdout)
 
+    def test_a_worker_with_no_name_is_named_from_its_brief_with_the_prefix(self):
+        """11-30: three successors started with no --name never got the prefix; Claude Code names them only after a turn."""
+        r, log = self.launch("--", "--model", "sonnet", "You are 'billing lead (3)', successor of lead 2. Report to uds:/x")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(log["argv"][:4], ["--bg", DENY_ASK, "--name", "\U0001f7e7\U0001f7e7 (g) billing lead (3)"])
+        self.assertIn("naming it '\U0001f7e7\U0001f7e7 (g) billing lead (3)' (from its brief)", r.stdout)
+
+    def test_a_watched_worker_gets_the_watched_prefix_in_its_name(self):
+        r, log = self.launch("--watched", "--", "You are 'spike', look")
+        self.assertEqual(log["argv"][2:4], ["--name", "\u2b1c\u2b1c spike"])
+
+    def test_a_name_the_caller_passed_gets_the_prefix_in_place(self):
+        r, log = self.launch("--", "--model", "sonnet", "--name", "atlas plan (2)", "brief")
+        self.assertEqual(log["argv"], ["--bg", DENY_ASK, "--model", "sonnet", "--name",
+                                       "\U0001f7e7\U0001f7e7 (g) atlas plan (2)", "brief"])
+        r, log = self.launch("--", "--name=atlas plan (2)", "brief")
+        self.assertIn("--name=\U0001f7e7\U0001f7e7 (g) atlas plan (2)", log["argv"])
+        r, log = self.launch("--", "--name", "\U0001f7e7\U0001f7e7 (g) atlas plan (2)", "brief")  # already there: once
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) atlas plan (2)"])
+
+    def test_no_name_anywhere_warns_and_leaves_the_arguments_alone(self):
+        r, log = self.launch("--", "--model", "sonnet", "brief: tidy the notes")
+        self.assertEqual(log["argv"], ["--bg", DENY_ASK, "--model", "sonnet", "brief: tidy the notes"])
+        self.assertIn("warning: no --name", r.stdout)
+
+    def test_a_resumed_session_keeps_its_title(self):
+        r, log = self.launch("--", "--resume", self.SID, "You are 'billing lead (3)', go on")
+        self.assertNotIn("--name", log["argv"])
+
+    def test_every_resume_form_keeps_the_title(self):
+        for args in (["--resume=" + self.SID, "You are 'billing lead (3)', go on"], ["-r", self.SID, "You are 'x lead', go"],
+                     ["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
+            r, log = self.launch("--", *args)
+            self.assertEqual([a for a in log["argv"] if a.startswith("\U0001f7e7")], [], args)
+            self.assertNotIn("naming it", r.stdout)
+
+    def test_a_short_brief_name_still_counts(self):
+        r, log = self.launch("--", "You are 'QA', look")
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) QA"])
+
     def test_launch_watched(self):
         r, log = self.launch("--watched", "--", "--model", "haiku", "look")
         self.assertEqual((r.returncode, log["while_running"]), (0, "watched"))
@@ -767,6 +808,24 @@ class SuccessorTest(ReconcileBase):
         self.assertNotIn("Give it its Sessions row", r.stdout)
         # the only warning is the stream one: the fixture row is on no open stream
         self.assertEqual([l for l in r.stdout.splitlines() if l.startswith("warning") and "no open stream" not in l], [])
+
+    def test_a_successor_with_no_name_takes_its_predecessors_and_the_note_names_none(self):
+        os.makedirs(os.path.join(self.cfg, "jobs", RELAY[:8]))
+        with open(os.path.join(self.cfg, "jobs", RELAY[:8], "state.json"), "w") as f:
+            json.dump({"sessionId": RELAY, "name": "\U0001f7e7\U0001f7e7 (g) atlas plan rewrite (3)"}, f)
+        r = self.launch("--successor-of", RELAY, "--ledger", self.ledger, "--", "--model", "opus", self.PROMPT,
+                        CLAUDE_CODE_SESSION_ID=RELAY)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("naming it '\U0001f7e7\U0001f7e7 (g) atlas plan rewrite (3)' (its predecessor's)", r.stdout)
+        self.assertEqual(json.load(open(self.note_path()))["name"], "")  # the caller passed none
+
+    def test_a_closed_predecessor_lends_its_name_without_the_closed_mark(self):
+        os.makedirs(os.path.join(self.cfg, "jobs", RELAY[:8]))
+        with open(os.path.join(self.cfg, "jobs", RELAY[:8], "state.json"), "w") as f:
+            json.dump({"sessionId": RELAY, "name": "\u2705 atlas plan rewrite (3)"}, f)
+        r = self.launch("--successor-of", RELAY, "--ledger", self.ledger, "--", "--model", "opus", self.PROMPT,
+                        CLAUDE_CODE_SESSION_ID=RELAY)
+        self.assertIn("naming it '\U0001f7e7\U0001f7e7 (g) atlas plan rewrite (3)' (its predecessor's)", r.stdout)
 
     def test_the_guide_launching_a_successor_keeps_the_row_line(self):
         os.makedirs(os.path.join(self.cfg, "session-guide", "guides"))

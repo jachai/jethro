@@ -172,7 +172,7 @@ needs a guide; `--check` only runs that gate, and `--force` retires anyway and w
 `## Handoff` table for the next guide. It also prints the one line the guide sends its workers: "Guide changing. Keep
 sending to this socket; the old guide forwards until the new one introduces itself."
 
-A finished or obsolete worker is **closed** the same way: `guide_title.py done <id>` swaps its `🟧🟧 (g) ` for `✅ ` (at once when the session has ended, on its next prompt otherwise), the
+A finished or obsolete worker is **closed** the same way: `guide_title.py done <id>` swaps its `🟧🟧 (g) ` for `✅ ` (at once when the session has ended; otherwise a small watcher renames it the moment its process ends, and its next prompt does too), the
 guide asks it for a final `result:` line, and checks its state turned done. If the session is stuck on a question or
 a guard prompt, the guide hands you `! claude stop <id>` instead.
 
@@ -259,7 +259,7 @@ building stays with the workers. It may:
 - read transcripts, `ListAgents`, and CI/PR/deploy state;
 - message managed workers and relay your approvals;
 - start fresh worker sessions (`guide_title.py launch`, which runs `claude --bg`, marks the session guided the
-  moment it starts and denies it `AskUserQuestion`) on the model and effort the task needs; a worker near its context
+  moment it starts, names it with the prefix and stream icon already on, and denies it `AskUserQuestion`) on the model and effort the task needs; a worker near its context
   limit starts its own successor the same way, and the guide records it;
 - write the ledger.
 
@@ -463,10 +463,12 @@ Set them in the `env` block of `settings.json`, so the hooks see them too.
 | `SESSION_GUIDE_GUIDED_PREFIX`, `_WATCHED_PREFIX`, `_ACTIVE_PREFIX`, `_DONE_PREFIX` | `🟧🟧 (g) `, `⬜⬜ `, `🟦🟦 `, `✅ ` | The title prefixes |
 | `SESSION_GUIDE_STREAM_ICONS` | on | `0` turns every stream icon off (titles, hook lines, `STATE.md`); `stream strip --all` takes the ones already shown off |
 | `SESSION_GUIDE_HELD_GB` | 1 | The title shows ` · 🧠 N GB held` (`{held_note}`) when closed sessions that a process still holds exceed this many GB |
-| `SESSION_GUIDE_NEW_SESSION_MINUTES` | 15 | A session with no row this long gets its default level (MANAGED if guided, WATCHED if watched, else ACTIVE) with no question; 0 asks as before |
+| `SESSION_GUIDE_NEW_SESSION_MINUTES` | 15 | A session with no row this long gets its default level (MANAGED if guided, WATCHED if watched, else ACTIVE) with no question; 0 asks as before (the "Finished on their own" list does not use it) |
 | `SESSION_GUIDE_INTERVIEW_TURNS` | 2 | While workers work, a due needs-input item already listed on this many earlier guide turns goes into the interview (OPEN THE INTERVIEW NOW); 0 = off |
 | `SESSION_GUIDE_INTERVIEW_MINUTES` | 15 | The same, by minutes since the item was first listed; 0 = off |
 | `SESSION_GUIDE_SLEEP_HOURS` | 2 | The default snooze for `sleep <id>` and `sleep --due` |
+| `SESSION_GUIDE_SETTLE_HOURS` | 12 | How long the watcher that `done` starts waits for a closed session's process to end before it renames the job to `✅ ...`; 0 = no watcher |
+| `SESSION_GUIDE_SETTLE_POLL` | 10 | Seconds between that watcher's looks at the process |
 | `SESSION_GUIDE_FINISHED_HOURS` | 24 | How far back the guide looks for sessions that ended with nobody managing them ("Finished on their own"); 0 turns the look off |
 | `SESSION_GUIDE_FINISHED_QUIET_MINUTES` | 15 | An ended session is left alone this long before that look, so a conversation you are in the middle of is not listed |
 | `SESSION_GUIDE_GRACE_MINUTES` | 3 | How long after a worker's job ends before reconcile lists it |

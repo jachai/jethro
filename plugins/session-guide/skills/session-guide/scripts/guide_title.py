@@ -2076,6 +2076,8 @@ def cmd_launch(args):
     stream = launch_stream(args, ledger, before)  # first: a wrong key starts nothing
     for warning in launch_warnings(args, extra):
         print(warning)
+    asked = list(extra)  # what the caller passed: the successor note and its HANDED OFF line name that, not our title
+    extra = launch_named(extra, level, stream, before, args)
     extra = deny_tools(extra, ([] if args.allow_ask else ["AskUserQuestion"]) + (list(LEAN_DENIED) if args.lean else []))
     command = shlex.split(os.environ.get("SESSION_GUIDE_CLAUDE") or "claude")
     command += [] if "--bg" in extra or "--background" in extra else ["--bg"]
@@ -2114,7 +2116,7 @@ def cmd_launch(args):
         print("%s Give it its Sessions row now: | <title> [%s] | %s | ... |"
               % (said, sid[:6], "WATCHED" if args.watched else "MANAGED"))
         return 0
-    note = write_successor_note(ledger, before, sid, extra)
+    note = write_successor_note(ledger, before, sid, asked)
     if is_guide_of(ledger):
         print("%s Give it its Sessions row now: | <title> [%s] | %s | ... |"
               % (said, sid[:6], "WATCHED" if args.watched else "MANAGED"))
@@ -2158,6 +2160,75 @@ def flag_value(args, *names):
             if arg.startswith(name + "="):
                 return arg[len(name) + 1:]
     return ""
+
+
+BRIEF_NAME = re.compile(r"\A\s*You are '([^'\n]{1,80})'")  # the first words of a worker brief: "You are 'billing lead (3)', ..."
+
+
+def launch_named(extra, level, stream, before, args):
+    """`extra` with a `--name` that already carries the level prefix and the stream icon, so the worker's title is right
+    from its first moment, whether or not a hook gets to run or the marker is written yet.
+
+    Claude Code gives a session started with no --name its own title (nameSource "auto") only after its first turn, and
+    the hooks can't prefix a title that is not there yet: successors started that way never got the prefix or the icon.
+    So with none passed the name is taken from the brief ("You are '<name>'"), else from the predecessor's own title;
+    with neither, a warning says to pass one. A resumed session keeps the title it has. The hook still prefixes later renames, and strips the same prefix when the level changes."""
+    if resumes(extra):
+        return extra
+    name = flag_value(extra, "--name", "-n")
+    bare, how = name, ""
+    if not bare:
+        found = BRIEF_NAME.match(extra[-1]) if extra else None
+        bare = found.group(1).strip() if found else ""
+        how = " (from its brief)"
+    if not bare and before:
+        bare, how = predecessor_name(before), " (its predecessor's)"
+    if not bare:
+        print("warning: no --name, and none to be found in the brief (\"You are '<name>'\"): the worker gets no prefix or "
+              "icon until Claude Code names it, and may never. Pass --name.")
+        return extra
+    icon = ""
+    if stream:
+        try:
+            streams = streams_module()
+            icon = streams.read(stream[0]).get(stream[1], {}).get("icon", "") if streams.enabled() else ""
+        except Exception:
+            icon = ""
+    title = worker_title(level, bare, icon) or bare
+    if not name:
+        print("naming it %r%s: no --name was passed" % (title, how))
+        return ["--name", title] + extra
+    given = [n for n, arg in enumerate(extra[:-1]) if arg in ("--name", "-n") or arg.startswith("--name=")]
+    out = list(extra)
+    n = given[0]
+    if out[n].startswith("--name="):
+        out[n] = "--name=" + title
+    else:
+        out[n + 1] = title
+    return out
+
+
+RESUME_FLAGS = ("--resume", "-r", "--continue", "-c")
+
+
+def resumes(extra):
+    """True when the claude args resume or continue a session (any flag form; the last arg is the prompt unless it is a flag)."""
+    flags = extra if extra and extra[-1].startswith("-") else extra[:-1]
+    return any(a in RESUME_FLAGS or a.startswith("--resume=") for a in flags)
+
+
+def predecessor_name(session_id):
+    """The bare name of the session a successor takes over from: its job's name with the level, closed mark and icon off."""
+    try:
+        with open(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) as f:
+            name = (json.load(f).get("name") or "").strip()
+    except (OSError, ValueError):
+        return ""
+    closed = done_prefix().strip()  # worker_title takes the closed mark off only when it is putting one on
+    if closed and name.startswith(closed):
+        name = name[len(closed):].lstrip()
+    icons = title_icons(session_id)
+    return worker_title(None, name, "", (icons[0],) + tuple(icons[1]) + ("\0",)) or name
 
 
 def write_successor_note(ledger, before, sid, claude_args):
@@ -2436,9 +2507,54 @@ def settle_closed():
             continue
         if not session_alive(sid):
             retitle_stopped_job(sid)
-        elif worker_title(UNGUIDED, state["name"]):  # it has a prefix to take off
-            held.append(sid)
+        else:
+            watch_closed(sid)  # a plain title included: the check mark lands the moment its process ends
+            if worker_title(UNGUIDED, state["name"]):  # it has a prefix to take off
+                held.append(sid)
     return sorted(held)
+
+
+SETTLE_POLL_SECONDS = 10  # how often a closed session's watcher looks for its process to end (SESSION_GUIDE_SETTLE_POLL)
+SETTLE_WAIT_HOURS = 12  # how long it waits (SESSION_GUIDE_SETTLE_HOURS)
+
+
+def watch_closed(session_id):
+    """Start `settle-wait` for a closed session a process still holds, detached; one per session (the watcher takes a lock).
+
+    Claude Code takes a title from a hook only in the answer to a prompt or a session start (UserPromptSubmit and
+    SessionStart; no other event has the field), so while a process holds the session only a prompt can retitle it. The
+    watcher covers the other half: the moment the process ends (a `claude stop`, or its own exit), it writes the closed
+    title into the job, instead of waiting for a guide's next prompt. Best effort; returns True when one was started."""
+    import subprocess
+    if not env_number("SESSION_GUIDE_SETTLE_HOURS", SETTLE_WAIT_HOURS):
+        return False  # switched off
+    try:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "settle-wait", session_id], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                         env=dict(os.environ, CLAUDE_CONFIG_DIR=config_dir()))
+        return True
+    except OSError:
+        return False
+
+
+def cmd_settle_wait(args):
+    """Wait for a closed session's process to end, then give its job the closed title. One watcher per session."""
+    import fcntl
+    sid = resolve_session(args.session)
+    folder = os.path.join(config_dir(), "session-guide", "settle-wait")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, sid + ".lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return 0  # another watcher has it
+        end = time.time() + env_number("SESSION_GUIDE_SETTLE_HOURS", SETTLE_WAIT_HOURS) * 3600
+        while marker_content(sid) == DONE and time.time() < end:
+            if not session_alive(sid):
+                retitle_stopped_job(sid)
+                return 0
+            time.sleep(max(0.05, env_number("SESSION_GUIDE_SETTLE_POLL", SETTLE_POLL_SECONDS)))
+    return 0
 
 
 def cmd_done(args):
@@ -2466,6 +2582,8 @@ def close_session(sid, stop_note=True):
     print("%s is closed; %r goes before its title" % (sid[:8], done_prefix()))
     note = retitle_stopped_job(sid)
     print(note or "its title changes on its next prompt")
+    if session_alive(sid) and watch_closed(sid):
+        print("a watcher is waiting for its process to end: the %r title lands then, with no prompt needed" % done_prefix())
     if stop_note and sid in live_sessions():
         print("Stop it now (one Bash call of its own): claude stop %s" % sid[:8])
     ledger = guide_ledger()
@@ -2548,6 +2666,8 @@ def main(argv=None):
     mark.add_argument("--session")
     unmark = sub.add_parser("unmark", help="unmark a guide session")
     unmark.add_argument("--session")
+    wait = sub.add_parser("settle-wait", help="(started by `done`) retitle a closed session's job once its process ends")
+    wait.add_argument("session")
     retire = sub.add_parser("retire", help="retire a guide that handed over (faded red title)")
     retire.add_argument("session", nargs="?")
     retire.add_argument("--to", help="the new guide's uds: socket, for the retired guide to forward to")
@@ -2659,7 +2779,7 @@ def main(argv=None):
                 "settle": cmd_settle, "waiting": cmd_waiting, "sleep": cmd_sleep, "unwait": cmd_unwait,
                 "followups": cmd_followups, "verification": cmd_verification, "result": cmd_result,
                 "result-answer": cmd_result_answer, "results-defer": cmd_results_defer, "working": cmd_working,
-                "finished": cmd_finished, "launch": cmd_launch, "reconcile": cmd_reconcile,
+                "finished": cmd_finished, "launch": cmd_launch, "settle-wait": cmd_settle_wait, "reconcile": cmd_reconcile,
                 "claim": lambda a: claims.cmd_claim(a), "stream": lambda a: streams.cmd_stream(a),
                 "away": lambda a: away.cmd_away(a)}
     return commands[args.cmd](args)
