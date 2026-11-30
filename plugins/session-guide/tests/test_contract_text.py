@@ -83,6 +83,22 @@ class SuccessorAndBookkeepingWording(unittest.TestCase):
             self.assertIn(word, text)
 
 
+class DetachRule(unittest.TestCase):
+    def test_rule_11_never_detach_heavy_runs(self):
+        rule = contract_rule(11)
+        self.assertTrue(rule.startswith("Never detach heavy runs"), rule)
+        for word in ("nohup", "setsid", "disown", "run_in_background", "guard run -- <cmd>"):
+            self.assertIn(word, rule)
+        self.assertEqual(contract_rule(12), "")  # the contract ends at 11
+
+    def test_the_skill_says_close_means_stop(self):
+        text = flat(read(SKILL))
+        self.assertIn("claude stop <id8>", text)
+        self.assertIn("stop sessions it closed (`claude stop`", text)
+        self.assertIn("`--force`", text)
+        self.assertIn("session-sweep orphans", text)
+
+
 class StreamIconWording(unittest.TestCase):
     """The icon stands alone before the protocol word, which the guide's reconcile reads as the first word."""
     def test_the_contract_says_the_icon_alone(self):

@@ -1,6 +1,6 @@
 {
   "name": "jethro",
-  "description": "jethro: Claude Code plugins for running many sessions at once: session titles, a session guide, a stale-session sweep, an artifact explorer and question walkthroughs",
+  "description": "jethro: Claude Code plugins for running many sessions at once: session titles, a session guide, a stale-session sweep, a machine memory guard, an artifact explorer and question walkthroughs",
   "owner": {
     "name": "Jonathan Achai",
     "url": "https://github.com/jachai"
@@ -22,6 +22,11 @@
       "description": "A guide session that tracks every stream in one ledger, routes worker decisions to you, and hands off cleanly"
     },
     {
+      "name": "machine-guard",
+      "source": "./plugins/machine-guard",
+      "description": "Queue heavy Bash commands (test suites, builds, containers) until they fit in memory, learning each command's real peak"
+    },
+    {
       "name": "artifact-explorer",
       "source": "./plugins/artifact-explorer",
       "description": "A catalog of your claude.ai artifacts on your own machine: one local page to search, sort and reopen everything you made or were sent."
@@ -34,7 +39,7 @@
     {
       "name": "jethro",
       "source": "./plugins/jethro",
-      "description": "Installs the whole suite: session-titles, session-sweep, session-guide, artifact-explorer and fancy-questions"
+      "description": "Installs the whole suite: session-titles, session-sweep, session-guide, machine-guard, artifact-explorer and fancy-questions"
     }
   ]
 }

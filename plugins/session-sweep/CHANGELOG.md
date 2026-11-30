@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-30
+
+### Added
+
+- `stop-held [--apply] [--json]`: stops (never removes) background sessions whose name starts with "✅" or contains "(retired)" and that still hold a process, once they were first seen held `held_grace_minutes` ago (default 0: the first pass that sees it), however active they have been since (recorded in `held_seen.json`). Dry run without `--apply`.
+- `tick`, now what the scheduled job runs: `stop-held --apply` every `stop_interval_minutes` (default 30), then the full `run --apply --spawn-interview` only when the last run is older than `interval_minutes`. Set `stop_interval_minutes` to 0 to go back to a plain 12-hour `run`.
+- Resident MB per session (the process and its children) in `scan`, and a closing line `Held: N closed sessions, X GB` in `scan` and `status`. `scan --json` rows gain `mb` and `held`.
+- `orphans [--json] [--min-mb N]`: heavy runner processes (python, node, pytest, docker and so on) with no Claude session above them, working inside a session's folder or detached from a dead parent (folder `?`). `orphan_min_mb` applies to the whole tree, one row per tree root. A run from your own terminal is not listed. A tree is skipped when any ancestor is also listed, and counts as detached when only plain shells or wrappers (sh, bash, zsh, nohup, env ...) sit between it and init. It kills nothing; `scan` adds a one-line count. New `orphan_min_mb` setting (default 300).
+
+### Changed
+
+- An installed job from an older version is reinstalled by `schedule ensure`, `schedule status` and `status` (`job_version` in `schedule.json`). A job you uninstalled stays uninstalled.
+
 ## [0.1.4] - 2026-11-18
 
 ### Changed

@@ -79,7 +79,8 @@ class FinishedBase(unittest.TestCase):
                 "SESSION_GUIDE_NEW_SESSION_MINUTES")
         env = {k: v for k, v in os.environ.items() if k not in drop}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_AUDIT_HOURS="0",
-                   SESSION_GUIDE_FOLLOWUP_HOURS="0", SESSION_GUIDE_GH="0")
+                   SESSION_GUIDE_FOLLOWUP_HOURS="0", SESSION_GUIDE_GH="0",
+                   SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull)
         self.env = mock.patch.dict(os.environ, env, clear=True)
         self.env.start()
 

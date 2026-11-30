@@ -1,0 +1,14 @@
+{
+  "name": "machine-guard",
+  "displayName": "Machine Guard",
+  "version": "0.1.0",
+  "description": "Keeps heavy Bash commands (test suites, builds, containers, record scripts) from running the machine out of memory: a PreToolUse hook spots them, learns how much memory each kind takes, and queues them through `guard run` until they fit.",
+  "author": {
+    "name": "Jonathan Achai",
+    "url": "https://github.com/jachai"
+  },
+  "homepage": "https://github.com/jachai/jethro/tree/main/plugins/machine-guard",
+  "repository": "https://github.com/jachai/jethro",
+  "license": "MIT",
+  "keywords": ["memory", "oom", "hooks", "queue", "test-runner", "background-agents"]
+}

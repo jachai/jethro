@@ -5,6 +5,25 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-11-30
+
+### Added
+- Closing now means stop. `done <id>` prints `claude stop <id8>` for a closed session a live process still holds, and
+  `done --closable` one combined `claude stop a && claude stop b` line; CLOSE only changed the title, and 43 closed
+  sessions kept ~13 GB. sweep, settle and reconcile print `Held: N closed sessions, X GB`; the sweep `Held:` line now
+  says to stop the session (with its MB), not to resend CLOSE.
+- The guide's title gains `{held_note}` (` · 🧠 4.1 GB held`, over `SESSION_GUIDE_HELD_GB`, default 1) and `{held_gb}`.
+- `launch` checks the machine first: under 15% free memory or swap over 90% it refuses (exit 1) unless `--force`;
+  under 30% free it warns. Both name the held sessions to stop (machine-guard's `config.json` thresholds are used when
+  it exists).
+- A guide's prompt gets a `machine: 🟡/🔴 ...` health line when memory is yellow or red (free, swap, live sessions,
+  held GB, heavy jobs); on red also one PushNotification order, at most every 30 minutes. Read from a 60-second cache
+  (`session-guide/machine.json`).
+- Worker contract rule 11: never detach heavy runs (`nohup`, `&`, `setsid`, `disown`).
+- New `guide_machine.py` holds the memory and process-tree code.
+- Memory reading matches machine-guard's copy: `SESSION_GUIDE_MEMINFO` names a meminfo file (tests, other machines),
+  and a malformed /proc/meminfo row is skipped instead of dropping the whole reading.
+
 ## [0.1.27] - 2026-11-25
 
 ### Added

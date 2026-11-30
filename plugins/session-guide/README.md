@@ -197,7 +197,8 @@ Every WATCHED session's title starts with `⬜⬜ `, from `guide_title.py watche
   overrides this one, so `guide_title.py` also puts the prefix into its stored origin, and both give the same title.
 - To use your own format, set `SESSION_GUIDE_TITLE`, for example `"guide {managed}/{watched}/{new}"`, in the `env`
   block of `settings.json` (`{tracked}` is managed + watched, `{slug}` the ledger's slug, `{host}` this machine's
-  short host name). Running a guide on two machines? See [two guides on two machines](docs/other-machine-setup.md).
+  short host name, `{held_note}` " · 🧠 4.1 GB held" while closed sessions still hold more than
+  `SESSION_GUIDE_HELD_GB`, and `{held_gb}` the number alone). Running a guide on two machines? See [two guides on two machines](docs/other-machine-setup.md).
   Avoid `*`, because some title tools strip markdown, and
   keep it short, because the agents view and claude-top cut long names. claude-top spots a guide by its marker file
   and falls back to the `🟥🟥 Sessions Manager` start. The closed prefix is `SESSION_GUIDE_DONE_PREFIX`.
@@ -461,6 +462,7 @@ Set them in the `env` block of `settings.json`, so the hooks see them too.
 | `SESSION_GUIDE_RETIRED_TITLE` | `🎟️🎟️ Sessions Manager (retired) 🎟️🎟️` | A retired guide's title |
 | `SESSION_GUIDE_GUIDED_PREFIX`, `_WATCHED_PREFIX`, `_ACTIVE_PREFIX`, `_DONE_PREFIX` | `🟧🟧 (g) `, `⬜⬜ `, `🟦🟦 `, `✅ ` | The title prefixes |
 | `SESSION_GUIDE_STREAM_ICONS` | on | `0` turns every stream icon off (titles, hook lines, `STATE.md`); `stream strip --all` takes the ones already shown off |
+| `SESSION_GUIDE_HELD_GB` | 1 | The title shows ` · 🧠 N GB held` (`{held_note}`) when closed sessions that a process still holds exceed this many GB |
 | `SESSION_GUIDE_NEW_SESSION_MINUTES` | 15 | A session with no row this long gets its default level (MANAGED if guided, WATCHED if watched, else ACTIVE) with no question; 0 asks as before |
 | `SESSION_GUIDE_INTERVIEW_TURNS` | 2 | While workers work, a due needs-input item already listed on this many earlier guide turns goes into the interview (OPEN THE INTERVIEW NOW); 0 = off |
 | `SESSION_GUIDE_INTERVIEW_MINUTES` | 15 | The same, by minutes since the item was first listed; 0 = off |

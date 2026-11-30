@@ -41,6 +41,13 @@ PLUGINS = {
         "version": "skills/session-guide/scripts/peek.py",
         "install_roundtrip": "skills/session-guide/SKILL.md",
     },
+    "machine-guard": {
+        "unittest": ["-X", "dev", "-W", "error::ResourceWarning"],
+        "pyflakes": ["scripts", "tests"],
+        "sh": ["bin/guard"],
+        "json": ["hooks/hooks.json"],
+        "version": "scripts/machine_guard.py",
+    },
     "artifact-explorer": {
         "unittest": [],
         "pyflakes": ["scripts", "tests"],

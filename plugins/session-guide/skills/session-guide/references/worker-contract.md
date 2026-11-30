@@ -57,6 +57,9 @@ uds:<socket path>; send to that socket, never a title). Until your guide says ot
 10. Someone else's PR: before you write to a PR's branch (merge in, fix a conflict, push, revert), confirm the guide's
    owner check came with your task. If the PR's author or assignee isn't the user, and the guide hasn't said the user
    approved pushing to that branch, stop and ask the guide. Check with `gh pr view N --json author,assignees,headRefName`.
+11. Never detach heavy runs: no `nohup`, `&`, `setsid` or `disown` on a test run, build, recording or the like. Run them
+   with the Bash tool's run_in_background or `guard run -- <cmd>`, so they end with your session instead of
+   outliving it and holding the machine's memory.
 ```
 
 The prefix comes from `scripts/guide_title.py guided <session id>`: the guide runs it for every MANAGED worker, and

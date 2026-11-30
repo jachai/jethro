@@ -94,6 +94,8 @@ class AuditCase(unittest.TestCase):
         for name in [k for k in os.environ if k.startswith("SESSION_GUIDE_") or k == "CLAUDE_CODE_SESSION_ID"]:
             del os.environ[name]
         os.environ["SESSION_GUIDE_GH"] = "0"  # a script the tests run in a subprocess never asks the real gh
+        os.environ["SESSION_GUIDE_MEMORY"] = '{"free_pct": 60, "swap_pct": 10}'  # nor reads this machine's
+        os.environ["SESSION_GUIDE_PS_FILE"] = os.devnull
         self.gh = {}  # PR number -> {"state", "mergedAt"}: what the fake guide_gh answers
         self.gh_calls = []  # (number, repo) of every PR the fake was asked about
         modules = mock.patch.dict(sys.modules, guide_gh=fake_gh(self.gh, self.gh_calls))
