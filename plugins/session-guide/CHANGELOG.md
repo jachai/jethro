@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format is based on
   (`session-guide/machine.json`).
 - Worker contract rule 11: never detach heavy runs (`nohup`, `&`, `setsid`, `disown`).
 - New `guide_machine.py` holds the memory and process-tree code.
+- Memory reading matches machine-guard's copy: `SESSION_GUIDE_MEMINFO` names a meminfo file (tests, other machines),
+  and a malformed /proc/meminfo row is skipped instead of dropping the whole reading.
 
 ## [0.1.27] - 2026-11-25
 

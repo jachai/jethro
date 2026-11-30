@@ -94,6 +94,25 @@ class HeldTest(MachineBase):
         self.assertEqual(gm.thresholds(self.cfg), dict(warn_free=40, red_free=15, red_swap=80))
 
 
+class MemoryStateTest(unittest.TestCase):
+    MEMINFO = "MemTotal:       16000000 kB\nbogus line\nMemAvailable:    4000000 kB\nSwapTotal:       2000000 kB\n" \
+              "SwapFree:        1500000 kB\nHugePages_Total: n/a\n"
+
+    def test_meminfo_skips_malformed_rows(self):
+        out = gm.parse_meminfo(self.MEMINFO)
+        self.assertAlmostEqual(out["free_pct"], 25.0)
+        self.assertAlmostEqual(out["swap_pct"], 25.0)
+
+    def test_meminfo_file_override(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".meminfo", delete=False) as f:
+            f.write(self.MEMINFO)
+        self.addCleanup(os.remove, f.name)
+        with mock.patch.dict(os.environ, {"SESSION_GUIDE_MEMINFO": f.name}):
+            os.environ.pop("SESSION_GUIDE_MEMORY", None)
+            self.assertAlmostEqual(gm.memory_state()["free_pct"], 25.0)
+
+
 class StopLineTest(MachineBase):
     def test_done_prints_the_stop_line_only_for_a_live_process(self):
         self.ps((ME, 1, 800, "claude"))

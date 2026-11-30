@@ -90,19 +90,38 @@ def has_claude_ancestor(procs, pid):
     return False
 
 
+def parse_meminfo(text):
+    """Linux /proc/meminfo text -> memory_state fields."""
+    info = {}
+    for line in text.splitlines():
+        k, _, v = line.partition(":")
+        try:
+            info[k.strip()] = int(v.split()[0]) / 1024.0  # kB -> MB
+        except (ValueError, IndexError):
+            continue
+    out = dict(free_pct=None, swap_pct=None, total_mb=None, swap_used_mb=None, swap_total_mb=None)
+    total = info.get("MemTotal")
+    if total:
+        out["total_mb"] = total
+        out["free_pct"] = 100.0 * info.get("MemAvailable", info.get("MemFree", 0)) / total
+    st, sf = info.get("SwapTotal", 0), info.get("SwapFree", 0)
+    out.update(swap_total_mb=st, swap_used_mb=st - sf, swap_pct=100.0 * (st - sf) / st if st else 0.0)
+    return out
+
+
 def memory_state():
     """dict(free_pct, swap_pct, total_mb, swap_used_mb, swap_total_mb); None values where unreadable.
 
     macOS: `memory_pressure` ("System-wide memory free percentage: 44%"), `sysctl vm.swapusage`, `sysctl hw.memsize`.
     Linux: /proc/meminfo, free = MemAvailable / MemTotal, swap = (SwapTotal - SwapFree) / SwapTotal.
-    swap_pct is 0 when there is no swap."""
+    swap_pct is 0 when there is no swap. Stubs: <PREFIX>_MEMORY (JSON), <PREFIX>_MEMINFO (a meminfo file)."""
+    out = dict(free_pct=None, swap_pct=None, total_mb=None, swap_used_mb=None, swap_total_mb=None)
     fake = os.environ.get(ENV_PREFIX + "_MEMORY")
     if fake:
-        out = dict(free_pct=None, swap_pct=None, total_mb=None, swap_used_mb=None, swap_total_mb=None)
         out.update(json.loads(fake))
         return out
-    out = dict(free_pct=None, swap_pct=None, total_mb=None, swap_used_mb=None, swap_total_mb=None)
-    if sys.platform == "darwin":
+    meminfo = os.environ.get(ENV_PREFIX + "_MEMINFO")
+    if sys.platform == "darwin" and not meminfo:
         def run(*cmd):
             try:
                 return subprocess.run(list(cmd), capture_output=True, text=True, timeout=10).stdout
@@ -118,22 +137,12 @@ def memory_state():
         m = re.search(r"(\d+)", run("sysctl", "-n", "hw.memsize"))
         if m:
             out["total_mb"] = int(m.group(1)) / 1048576.0
-    else:
-        info = {}
-        try:
-            with open("/proc/meminfo") as f:
-                for line in f:
-                    k, _, v = line.partition(":")
-                    info[k.strip()] = int(v.split()[0]) / 1024.0  # kB -> MB
-        except (OSError, ValueError, IndexError):
-            return out
-        total = info.get("MemTotal")
-        if total:
-            out["total_mb"] = total
-            out["free_pct"] = 100.0 * info.get("MemAvailable", info.get("MemFree", 0)) / total
-        st, sf = info.get("SwapTotal", 0), info.get("SwapFree", 0)
-        out.update(swap_total_mb=st, swap_used_mb=st - sf, swap_pct=100.0 * (st - sf) / st if st else 0.0)
-    return out
+        return out
+    try:
+        with open(meminfo or "/proc/meminfo") as f:
+            return parse_meminfo(f.read())
+    except OSError:
+        return out
 
 
 def level(mem, warn_free=30, red_free=15, red_swap=90):
