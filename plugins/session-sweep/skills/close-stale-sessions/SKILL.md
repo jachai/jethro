@@ -46,7 +46,7 @@ give the user the command to type as `! <the same command>`, and carry on with S
 
 `sweep scan` ends with `Held: N closed sessions, X GB` when sessions named "✅ …" or "(retired)" still
 hold processes. The job stops them every 30 minutes (`stop-held`: first seen closed at least
-`held_grace_minutes` ago, 10, however active it has been since; it only runs `claude stop`, never `claude rm`). To do it now, run `sweep stop-held` (dry run) and
+`held_grace_minutes` ago, 0 by default so the first pass that sees it, however active it has been since; it only runs `claude stop`, never `claude rm`). To do it now, run `sweep stop-held` (dry run) and
 then `sweep stop-held --apply`, which takes the run lock and may be blocked by a permission check; if
 so give the user `! sweep stop-held --apply`.
 
@@ -87,7 +87,7 @@ answer for unless they said `close all`.
   live process, or `claude rm` refused (for example unpushed worktree commits). Each has a
   suggestion: close if idle 7+ days, stopped/failed, or its last message pointed to a fresh
   session; otherwise keep.
-- **Stopped, not closed**: a "✅" or "(retired)" session that still has a process and has been idle 10+ minutes
+- **Stopped, not closed**: a "✅" or "(retired)" session that still has a process and is seen held
   gets `claude stop` every 30 minutes. It stays in the view until the CLOSE rules above remove it.
 - **KEEP**: working or running background tasks, active in the last 2h, interactive terminal
   sessions, the session running this skill, or the user said keep (until it shows new activity).

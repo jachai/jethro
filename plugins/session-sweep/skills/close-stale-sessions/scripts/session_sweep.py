@@ -47,7 +47,7 @@ DEFAULTS = {
     "archive_days": 30,        # how long closed sessions stay restorable
     "interval_minutes": 720,   # how often the full sweep runs (12 hours)
     "stop_interval_minutes": 30,   # how often the job stops closed sessions' processes; 0 = off, job runs `run`
-    "held_grace_minutes": 10,  # a closed (✅) or retired session is stopped this long after the sweep first saw it held
+    "held_grace_minutes": 0,  # a closed (✅) or retired session is stopped this long after first seen (0: at once)
     "orphan_min_mb": 300,      # `orphans` lists runner processes holding at least this much
     "interview": True,         # let the scheduled job start an interview session
     "interview_model": "sonnet",
@@ -618,11 +618,37 @@ def inside(path, root):
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
+PLAIN_WRAPPERS = {"sh", "bash", "zsh", "dash", "ksh", "nohup", "env", "timeout", "setsid"}
+
+
+def ancestors(procs, pid):
+    """Pids above `pid` up to pid 1, stopping at a missing pid; the bool says whether init was reached."""
+    out, seen = [], {pid}
+    pid = procs[pid]["ppid"]
+    while pid > 1 and pid in procs and pid not in seen:
+        out.append(pid)
+        seen.add(pid)
+        pid = procs[pid]["ppid"]
+    return out, pid == 1
+
+
+def is_detached(procs, pid):
+    """True when only plain shells or wrappers sit between the process and init (or it hangs off init directly)."""
+    above, reached_init = ancestors(procs, pid)
+    if not reached_init:
+        return False
+    for a in above:
+        argv0 = procs[a]["command"].split()[0] if procs[a]["command"].split() else ""
+        if os.path.basename(argv0).lstrip("-") not in PLAIN_WRAPPERS:
+            return False
+    return True
+
+
 def find_orphans(procs, min_mb):
     """Heavy runner process trees with no Claude process above them. One row per tree root, with the tree's combined MB
     (min_mb applies to the tree). A tree is listed when it works inside a session's folder (`where`), or when its root
-    was reparented to init (ppid 1: detached from its dead parent, `where` is "?"). A tree whose parent is still a live
-    non-Claude process outside a session folder is the user's own terminal run and is left out."""
+    is detached from a dead parent (only plain shells or wrappers between it and init, `where` is "?"). A tree under a
+    live non-Claude process (login, tmux, sshd), outside a session folder, is the user's own run and is left out."""
     dirs = session_dirs()
     kids = children_map(procs)
     cand = {p["pid"] for p in procs.values()
@@ -631,7 +657,7 @@ def find_orphans(procs, min_mb):
     rows = []
     for pid in cand:
         root = procs[pid]
-        if root["ppid"] in cand:
+        if any(a in cand for a in ancestors(procs, pid)[0]):
             continue
         pids = tree_pids(procs, pid, kids)
         mb = sum(procs[x]["rss_mb"] for x in pids)
@@ -644,7 +670,7 @@ def find_orphans(procs, min_mb):
                 where = next((d for d in sorted(dirs) if cwd and inside(os.path.normpath(cwd), d)), None)
                 if where:
                     break
-        if not where and root["ppid"] == 1:
+        if not where and is_detached(procs, pid):
             where = "?"
         if where:
             rows.append(dict(pid=pid, age_h=round(root["age_s"] / 3600.0, 1), mb=int(round(mb)),

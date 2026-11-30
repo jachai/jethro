@@ -415,7 +415,12 @@ class StopHeld(Env):
         """Record when the sweep first saw each session held: seen(done0001=40)."""
         cs.save_json(self.cfg / "session-sweep/held_seen.json", {k: time.time() - m * 60 for k, m in minutes_ago.items()})
 
+    def grace(self, minutes):
+        (self.cfg / "session-sweep").mkdir(exist_ok=True)
+        (self.cfg / "session-sweep/config.json").write_text(json.dumps({"held_grace_minutes": minutes}))
+
     def test_stops_only_closed_and_retired_background_sessions_with_a_pid_past_the_grace(self):
+        self.grace(10)
         self.held("done0001", pid=101)
         self.held("old00001", name="Guide (retired)", pid=102)
         self.held("fresh001", idle_h=0.05, pid=103)                        # inside the 10 minute grace
@@ -434,6 +439,7 @@ class StopHeld(Env):
         self.assertEqual(events.count("stopped"), 2)
 
     def test_grace_counts_from_first_seen_held_not_from_idle_time(self):
+        self.grace(10)
         self.held("busy0001", idle_h=1 / 60.0, pid=301)          # idle 1 minute: it keeps waking
         self.held("new00001", idle_h=5, pid=302)                  # long idle but only just closed
         self.held("open0001", name="still going", pid=303)
@@ -446,6 +452,12 @@ class StopHeld(Env):
         self.assertEqual(self.stops(), [])
         self.run_cli("stop-held", "--apply")
         self.assertEqual(self.stops(), ["busy0001"])
+
+    def test_default_grace_is_zero_so_a_newly_seen_held_session_is_stopped_at_once(self):
+        self.held("first001", pid=401)
+        self.assertIn("first001", self.run_cli("stop-held"))
+        self.run_cli("stop-held", "--apply")
+        self.assertEqual(self.stops(), ["first001"])
 
     def test_dry_run_stops_nothing_and_reports_mb(self):
         self.held("done0002", pid=200)
@@ -540,10 +552,24 @@ class Orphans(Env):
 
     def test_detached_tree_is_listed_but_a_live_non_claude_parent_is_not(self):
         self.ps((80, 1, 900, "pytest -x"),                               # reparented to init: its parent died
-                (90, 5, 900, "pytest -x"), (5, 1, 2, "-zsh"),            # the user's own terminal run
+                (90, 5, 900, "pytest -x"), (5, 6, 2, "-zsh"), (6, 1, 2, "login"),   # the user's own terminal run
                 (91, 5, 900, "node /repo/.claude/worktrees/fix-y/s.js"))  # a session folder still annotates
         rows = {r["pid"]: r["where"] for r in json.loads(self.run_cli("orphans", "--json"))}
         self.assertEqual(rows, {80: "?", 91: "/repo/.claude/worktrees/fix-y"})
+
+    def test_init_sh_python_is_detached_and_listed_once(self):
+        self.ps((100, 1, 2, "sh -c run"), (101, 100, 300, "python3 job.py"), (102, 101, 200, "python3 child.py"))
+        rows = json.loads(self.run_cli("orphans", "--json"))
+        self.assertEqual([(r["pid"], r["mb"], r["where"]) for r in rows], [(101, 500, "?")])
+
+    def test_python_sh_python_is_one_row_at_the_outer_python(self):
+        self.ps((110, 1, 100, "python3 outer.py"), (111, 110, 2, "sh -c inner"), (112, 111, 400, "python3 inner.py"))
+        rows = json.loads(self.run_cli("orphans", "--json"))
+        self.assertEqual([(r["pid"], r["mb"]) for r in rows], [(110, 502)])
+
+    def test_login_zsh_python_is_the_users_own_run(self):
+        self.ps((120, 1, 2, "login"), (121, 120, 2, "-zsh"), (122, 121, 900, "python3 mine.py"))
+        self.assertEqual(json.loads(self.run_cli("orphans", "--json")), [])
 
     def test_command_line_naming_a_session_dir_counts(self):
         self.ps((60, 1, 800, "node /repo/.claude/worktrees/fix-z/server.js"))
