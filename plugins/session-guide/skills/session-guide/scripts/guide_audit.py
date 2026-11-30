@@ -959,7 +959,8 @@ def landing(ledger, text, budget):
     """(landed, why) for the deliverable `text` names. landed is True when gh says a PR or branch of it merged and none
     is still open; False when gh says a PR is open, or (with nothing merged) a PR was closed unmerged or the branch has no PR (why says
     which),
-    None when nothing could be checked. `budget` is a one-item list: the gh asks left. The third item is True when the
+    None when nothing could be checked, or when something merged but a reference was not reached (neither landed nor
+    flagged now; an already flagged row stays). `budget` is a one-item list: the gh asks left. The third item is True when the
     answer can't change: every reference was checked and each is a PR (a branch can get a new PR; a merge is final)."""
     open_why, merged_why, soft_why, unchecked, asked = [], [], [], False, False
     repo = pr_repo(ledger, text, None)
