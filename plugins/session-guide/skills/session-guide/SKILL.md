@@ -376,6 +376,9 @@ Guide context: <N>k (hand off at 120k)
   `references/model-choice.md` for the task it does first: money and business-rule fixes, release gates and design
   reviews get the top model at high effort; mechanical edits, CI reads, read-only checks and status reports get
   `sonnet` at low. Record its title, id and pick (`sonnet/low`) in the ledger as MANAGED.
+- **Its name.** `launch` passes `--name` with the level prefix and stream icon already on (from your `--name`, else the
+  brief's `You are '<name>'`, else the predecessor's title; it warns when it has none). Start every brief with `You are
+  '<name>'` or pass `--name '<title>'`: a worker with no name never gets its prefix.
 - **Its stream.** `launch --stream <key> -- …` starts it on that stream; `launch --successor-of <id> -- …` puts it on
   its predecessor's. Its title then reads "🟧🟧 (g) 🏠 <name>" from its first prompt. Give the icon in the prompt:
   "Your stream's icon is 🏠: start each report with it, alone". A session already running: `stream assign <key> <id>`.
@@ -408,7 +411,8 @@ Guide context: <N>k (hand off at 120k)
   2. SendMessage it: "CLOSE: you are done; cancel your wakeups, use no tools, and reply with exactly: <one line on
      what you finished> / result: <title> closed".
   3. In the same turn, stop it: the line `done` printed ("Stop it now: claude stop <id8>"; `done --closable` prints one
-     `claude stop a && claude stop b` for all of them) in a Bash call of its own. CLOSE only changes the title; a
+     `claude stop a && claude stop b` for all of them) in a Bash call of its own. CLOSE only changes the title (and only on the session's next prompt; `done` also starts a watcher that
+     renames the job the moment the process ends); a
      closed session's process keeps its memory until it is stopped (43 closed sessions held ~13 GB). Then check that
      its state shows done (`claude-top --once`, STATE column). If it doesn't (a permission prompt or a cost guard
      blocked it), list `! claude stop <session id>` under **Needs you now**.

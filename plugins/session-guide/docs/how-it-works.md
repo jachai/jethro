@@ -86,6 +86,11 @@ failed, the guide starts the successor from the resume prompt; if it missed the 
 its next prompt. `launch` also denies `AskUserQuestion` to every worker it starts, since a worker's questions go to the
 guide, and warns when the folder is not trusted: a `--bg` session started in a new worktree stops at the trust dialog.
 
+`launch` also names the worker, because Claude Code gives a session started with no `--name` its own title only after its
+first turn and the hooks can't prefix a title that is not there yet (three successors on 11-30 never got the `🟧🟧 (g) `
+prefix or the stream icon). The `--name` it passes already carries both, taken from the caller's `--name`, else from the
+brief (`You are '<name>'`), else from the predecessor's title; a resumed session keeps its own.
+
 `launch` exists because a worker has to be marked guided early: a cost guard that reads the marker stops an unmarked
 session's first tool call. `claude --bg` picks its own session id, so `launch` writes the marker the moment the id is
 printed, while the worker's first model call is still in flight; a `--resume <id>` launch is marked before it runs. The guide itself prints its context size in every status reply and hands off at 120k: because the ledger
@@ -141,7 +146,9 @@ it put to the user, and the answer relayed back in one message, its only one.
 
 A MANAGED session that is finished or obsolete is closed, the way a guide is retired: `guide_title.py done <id>`
 writes the marker `done`, so the hook swaps "🟧🟧 (g) " for "✅ " and never gives the session a guided, watched or guide title
-again. The guide asks it for a final message with a `result:` line, checks its state shows done, and marks its row
+again. Claude Code takes a title from a hook only in the answer to a prompt or a session start, so while a process still
+holds the session `done` starts a detached `settle-wait` watcher that writes the `✅ ` title into the job the moment the
+process ends. The guide asks it for a final message with a `result:` line, checks its state shows done, and marks its row
 DONE. A session stuck on a dialog can't read the message, so the user gets `! claude stop <id>` instead.
 
 ## Addressing sessions

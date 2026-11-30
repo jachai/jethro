@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-11-30
+
+### Fixed
+- Workers started by `launch` (a successor in particular) got no `🟧🟧 (g) ` prefix or stream icon: with no `--name`
+  Claude Code titles a session itself after its first turn, and the hooks have no bare name to prefix. `launch` now
+  always passes a `--name` that already carries the level prefix and the stream icon, taken from `--name`, else the
+  brief's opening words (`You are '<name>'`), else the predecessor's own title; with none of them it warns. A resumed
+  session keeps its title. The successor note and the HANDED OFF line still carry the name the caller gave.
+- A closed session whose process was still running kept its old title until a guide's next prompt: Claude Code takes
+  `sessionTitle` from a hook only in the answer to a prompt or a session start. `done` (and the guide's settle step)
+  now start a detached `settle-wait` watcher that writes the `✅ ` title into the job the moment the process ends
+  (a `claude stop`, or its own exit), polling every `SESSION_GUIDE_SETTLE_POLL` seconds (10) for up to
+  `SESSION_GUIDE_SETTLE_HOURS` hours (12; 0 = no watcher). One watcher per session. A session with a plain title is
+  covered too. A live process is still never edited.
+
+### Added
+- Tests: launch naming (flag forms, brief, predecessor, resume, no name), the closed-session watcher (renames at
+  process end, gives up when the marker is gone, one per session, started by a guide prompt) and
+  `SESSION_GUIDE_NEW_SESSION_MINUTES=0` (the "Finished on their own" list does not use it).
+
 ## [0.1.28] - 2026-11-30
 
 ### Added
