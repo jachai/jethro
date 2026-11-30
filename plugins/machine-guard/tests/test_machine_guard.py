@@ -115,6 +115,12 @@ class Shapes(Base):
         ("cargo test --release", "cargo test"),
         ("python3 - <<'EOF'\nimport os\nfoo/bar.py\nEOF", "python -"),
         ("python3 scripts/price_eval.py --all", "python scripts/price_eval.py"),
+        ("python3 train.py --workers=4 data/", "python train.py --workers 4"),
+        ("python3 -m unittest -j 2", "python -m unittest -j 2"),
+        ("node build.js -j 3", "node build.js -j 3"),
+        ("make -j", "make -j"),
+        ("make -j build", "make build -j"),
+        ("pytest -p xdist", "pytest"),
     ]
 
     def test_table(self):
@@ -133,10 +139,25 @@ class Shapes(Base):
 
     def test_groups_run_together_or_in_turn(self):
         self.assertEqual(mg.command_groups("pytest -n 2 | pytest -n 2"), [["pytest -n 2", "pytest -n 2"]])
-        self.assertEqual(mg.command_groups("pytest -n 2 & make; ls\nmake && pytest"),
-                         [["pytest -n 2", "make"], ["make"], ["pytest"]])
+        self.assertEqual(mg.command_groups("pytest -n 2 && make; ls\nmake && pytest"),
+                         [["pytest -n 2"], ["make"], ["make"], ["pytest"]])
         self.assertEqual(mg.command_groups("pytest 2>&1 | tail"), [["pytest"]])
         self.assertEqual(mg.command_shape("pytest | pytest"), (["pytest"], False))
+
+    def test_a_background_list_keeps_running_into_later_steps(self):
+        self.assertEqual(mg.command_groups("pytest -n 8 &"), [["pytest -n 8"]])
+        self.assertEqual(mg.command_groups("pytest & true; pytest"), [["pytest", "pytest"]])
+        self.assertEqual(mg.command_groups("pytest -n 2 & make; ls\nmake && pytest"),
+                         [["pytest -n 2", "make"], ["pytest -n 2", "make"], ["pytest -n 2", "pytest"]])
+        self.assertEqual(mg.command_groups("pytest & make &"), [["pytest", "make"]])
+        self.assertEqual(mg.command_groups("pytest && make & pytest"), [["pytest"], ["pytest", "make", "pytest"]])
+
+    def test_compound_key(self):
+        self.assertEqual(mg.command_key("cd x && pytest -n 2 2>&1 | tail"), "pytest -n 2")
+        self.assertEqual(mg.command_key("pytest -n 2 | make"), "pytest -n 2 | make")
+        self.assertEqual(mg.command_key("pytest -n 2 && make; ls"), "pytest -n 2 ; make")
+        self.assertEqual(mg.command_key("pytest & pytest"), "pytest & ; pytest")
+        self.assertIsNone(mg.command_key("git status"))
 
     def test_redirection_is_not_a_separator(self):
         self.assertEqual(mg.split_segments("pytest 2>&1 | tail"), ["pytest 2>&1", "tail"])
@@ -144,12 +165,13 @@ class Shapes(Base):
 
 class Hook(Base):
     def test_plain_command_does_not_import_shlex(self):
-        code = ("import io, json, sys\nsys.path.insert(0, %r)\nbefore = 'shlex' in sys.modules\n"
-                "import machine_guard as mg\nev = dict(tool_name='Bash', tool_input=dict(command='git status | wc'))\n"
-                "out = io.StringIO()\nmg.hook(io.StringIO(json.dumps(ev)), out)\n"
-                "print(before, 'shlex' in sys.modules, repr(out.getvalue()))" % os.path.dirname(SCRIPT))
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-        self.assertEqual(r.stdout.strip(), "False False ''", r.stderr)
+        for command in ("git status | wc", "docker ps", "docker compose logs -f web"):
+            code = ("import io, json, sys\nsys.path.insert(0, %r)\nbefore = 'shlex' in sys.modules\n"
+                    "import machine_guard as mg\nev = dict(tool_name='Bash', tool_input=dict(command=%r))\n"
+                    "out = io.StringIO()\nmg.hook(io.StringIO(json.dumps(ev)), out)\n"
+                    "print(before, 'shlex' in sys.modules, repr(out.getvalue()))" % (os.path.dirname(SCRIPT), command))
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), "False False ''", command + r.stderr)
 
     def test_plain_commands_are_silent_and_fast(self):
         start = time.time()
@@ -180,7 +202,7 @@ class Hook(Base):
         self.assertEqual(updated["timeout"], 600000)
         self.assertNotIn("run_in_background", updated)
         self.assertRegex(updated["command"],
-                         r"guard'? run --est 2560 --shape 'pytest -n 4' --fg -- 'pytest -n 4 tests'$")
+                         r"guard'? run --est 2560 --shape 'pytest -n 4' --fg --wait 90 -- 'pytest -n 4 tests'$")
         self.hook("pytest -n 4 other")
         self.assertEqual(self.calls(), 1)  # cached by shape
         self.assertEqual(mg.learned()["pytest -n 4"]["source"], "model")
@@ -212,10 +234,26 @@ class Hook(Base):
         self.assertNotIn("--fg", updated["command"])
         self.assertIn("queued behind pytest -n 8 pid %d" % os.getpid(), out["systemMessage"])
 
-    def test_foreground_run_carries_fg(self):
-        self.assertIn(" --fg -- ", self.hook("pytest -n 4 tests")["hookSpecificOutput"]["updatedInput"]["command"])
-        out = self.hook("pytest -n 4 tests", run_in_background=True)
-        self.assertNotIn("--fg", out["hookSpecificOutput"]["updatedInput"]["command"])
+    def test_foreground_run_carries_fg_and_a_wait_inside_the_tool_timeout(self):
+        def cmd(**kw):
+            return self.hook("pytest -n 4 tests", **kw)["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertIn(" --fg --wait 90 -- ", cmd())                # default tool timeout 120 s, minus 30
+        self.assertIn(" --fg --wait 30 -- ", cmd(timeout=60000))
+        self.assertIn(" --fg --wait 0 -- ", cmd(timeout=10000))
+        self.assertIn(" --fg --wait 90 -- ", cmd(timeout=600000))   # fg_wait_s caps it
+        self.assertNotIn("--fg", cmd(run_in_background=True))
+        self.assertNotIn("--wait", cmd(run_in_background=True))
+
+    def test_a_compound_command_is_recorded_and_judged_on_its_own_key(self):
+        cfg = mg.config()
+        for shape in ("pytest -n 2", "make"):
+            mg.update_learned(shape, heavy=True, est_mb=1500, source="measured", peaks=[], at=time.time())
+        out = self.hook("pytest -n 2 && make")["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertIn("--shape 'pytest -n 2 ; make'", out)
+        mg.record_peak("pytest -n 2 ; make", 400, cfg)
+        d = mg.decide("pytest -n 2 && make", cfg)
+        self.assertEqual((d["est_mb"], d["heavy"], d["wrap"], d["key"]), (400, False, False, "pytest -n 2 ; make"))
+        self.assertEqual(mg.learned()["make"]["est_mb"], 1500)  # the members keep their own estimates
 
     def test_leading_cd_stays_outside_the_wrapper(self):
         cmd = self.hook("cd api && cd 'my dir' && pytest -n 4")["hookSpecificOutput"]["updatedInput"]["command"]
@@ -239,6 +277,7 @@ class Hook(Base):
         self.assertEqual(mg.decide("pytest -n 2 | pytest -n 2", cfg)["est_mb"], 3000)
         d = mg.decide("pytest -n 2 && make; pytest -n 2", cfg)
         self.assertEqual((d["est_mb"], d["shape"]), (1500, "pytest -n 2"))
+        self.assertEqual(mg.decide("pytest -n 2 & true; make", cfg)["est_mb"], 3000)  # still running in the back
 
     def test_block_mode_denies_while_busy(self):
         self.config(mode="block")
@@ -256,14 +295,20 @@ class Hook(Base):
 class Budget(Base):
     MEM = dict(free_pct=50, swap_pct=10, total_mb=10000)
 
-    def test_alone_it_runs_on_a_healthy_machine_whatever_its_size(self):
+    def test_the_estimate_counts_with_nothing_heavy_running(self):
         cfg = mg.config()
-        self.assertTrue(mg.fits(99999, cfg, self.MEM, [])[0])
+        self.assertTrue(mg.fits(2000, cfg, self.MEM, [])[0])        # 50 - 20 = 30
+        ok, why = mg.fits(3000, cfg, self.MEM, [])                  # 50 - 30 = 20
+        self.assertFalse(ok)
+        self.assertIn("would drop to 20%", why)
+        self.assertFalse(mg.fits(99999, cfg, self.MEM, [])[0])
         ok, why = mg.fits(10, cfg, dict(self.MEM, free_pct=20), [])
         self.assertFalse(ok)
         self.assertIn("free 20%", why)
         self.assertFalse(mg.fits(10, cfg, dict(self.MEM, swap_pct=99), [])[0])
         self.assertTrue(mg.fits(99999, cfg, dict(self.MEM, free_pct=None), [])[0])  # unreadable: ok
+        self.assertTrue(mg.fits(99999, cfg, dict(self.MEM, total_mb=None), [])[0])  # free 50% itself is ok
+        self.assertFalse(mg.fits(10, cfg, dict(self.MEM, total_mb=None, free_pct=20), [])[0])
 
     def test_sums_what_running_jobs_still_need(self):
         cfg = mg.config()
@@ -317,8 +362,8 @@ class Run(Base):
                                 stderr=subprocess.PIPE, text=True, **kw)
 
     def test_runs_measures_and_keeps_the_exit_code(self):
-        mg.update_learned("python -c", heavy=True, est_mb=9000, source="model", peaks=[], at=time.time())
-        p = self.guard("--est", "9000", "--shape", "python -c", "--",
+        mg.update_learned("python -c", heavy=True, est_mb=5000, source="model", peaks=[], at=time.time())
+        p = self.guard("--est", "5000", "--shape", "python -c", "--",
                        "%s -c 'import sys; x = bytearray(30 * 1024 * 1024); sys.exit(3)'" % sys.executable)
         _, err = p.communicate(timeout=60)
         p.stdout.close()
@@ -328,14 +373,14 @@ class Run(Base):
         entry = mg.learned()["python -c"]
         self.assertEqual(entry["source"], "measured")
         self.assertGreater(entry["est_mb"], 20)
-        self.assertLess(entry["est_mb"], 9000)
+        self.assertLess(entry["est_mb"], 5000)
         self.assertFalse(entry["heavy"])
         self.assertEqual(mg.running_jobs(), [])
 
     def test_foreground_gives_up_after_fg_wait(self):
-        self.config(poll_s=0.2, fg_wait_s=1)
+        self.config(poll_s=0.2, fg_wait_s=60)
         self.register_running(8000)
-        p = self.guard("--est", "5000", "--shape", "second", "--fg", "--", "true")
+        p = self.guard("--est", "5000", "--shape", "second", "--fg", "--wait", "1", "--", "true")
         _, err = p.communicate(timeout=30)
         p.stdout.close()
         p.stderr.close()
@@ -343,6 +388,18 @@ class Run(Base):
         self.assertIn("machine-guard: still queued after 1 s behind pytest -n 8 pid %d" % os.getpid(), err)
         self.assertIn("rerun this command with run_in_background: true", err)
         self.assertEqual(os.listdir(mg.path("queue")), [])
+
+    def test_a_job_over_the_budget_starts_after_waiting_alone_on_a_healthy_machine(self):
+        self.config(poll_s=0.2, alone_wait_s=1)
+        start = time.time()
+        p = self.guard("--est", "99999", "--shape", "huge", "--", "true")
+        _, err = p.communicate(timeout=30)
+        p.stdout.close()
+        p.stderr.close()
+        self.assertEqual(p.returncode, 0, err)
+        self.assertGreaterEqual(time.time() - start, 1.0)
+        self.assertIn("queued behind the queue", err)
+        self.assertIn("starting huge (alone on a healthy machine for 1 s", err)
 
     def test_only_the_head_of_the_queue_starts(self):
         self.config(poll_s=0.2)

@@ -28,7 +28,16 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- With no heavy job running, a job is admitted when free memory is at or above `min_free_pct` and swap is under
-  `max_swap_pct` right now, whatever its own estimate; before it was always admitted.
+- A job's own estimate counts also with nothing heavy running. A job bigger than the budget starts after waiting
+  `alone_wait_s` (600 s) at the head of the queue with nothing heavy running on a healthy machine (free at or
+  above `min_free_pct`, swap under `max_swap_pct`); before it started at once, whatever its size.
+- A list sent to the background with a single `&` keeps running, so its estimate is added to every later step,
+  and a command ending in `&` is no longer read as plain.
+- A command with more than one runner run is learned under its own compound key, so its peak is not recorded on
+  its costliest shape.
+- The hook passes `--wait S` to a foreground `guard run`: at most `fg_wait_s`, and 30 s inside the Bash call's own
+  timeout.
+- `python <script>` and `node <script>` shapes keep parallelism flags; a valueless `-j`/`--jobs` stays in the
+  shape (`make -j` is not `make`).
 - A measured peak never lowers a docker or podman estimate (the client's tree is not the container's memory).
-- The plain-command path no longer imports `shlex`.
+- The plain-command path no longer imports `shlex`, also for runner programs with a plain subcommand (`docker ps`).

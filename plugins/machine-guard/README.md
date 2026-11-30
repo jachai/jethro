@@ -11,8 +11,9 @@ It is a `PreToolUse` hook on Claude's Bash tool plus one command, `guard`:
 - **Runner commands get a shape.** `pytest -n 4 tests/test_a.py` is `pytest -n 4`; `venv/bin/python manage.py
   test app --keepdb` is `manage.py test`; `npm run build -- --prod` is `npm run build`. Parallelism flags (`-n`,
   `-j`, `--jobs`, `--workers`, `--maxWorkers`, `--parallel`, `--concurrency`) stay in the shape, with their
-  values and in every shape (also after `--`), because they change how much memory a run takes:
-  `npm test -- --workers=1` and `--workers=16` are different shapes.
+  values and in every shape (also after `--`, also for `python <script>` and `node <script>`), because they
+  change how much memory a run takes: `npm test -- --workers=1` and `--workers=16` are different shapes, and so
+  are `make` and `make -j` (no value: as many jobs as it likes).
 - **A new shape is guessed once.** The first time a shape is seen, one `claude -p` call on `haiku` (about 3 s,
   through your own login) estimates its peak memory. The guess is cached in `learned.json`.
 - **Then it is measured.** `guard run` samples the whole process tree's memory every second and keeps the peak.
@@ -22,12 +23,14 @@ It is a `PreToolUse` hook on Claude's Bash tool plus one command, `guard`:
   '<shape>' -- '<your command>'`. It starts when free memory stays at or above 30% after its estimate (plus what
   heavy jobs already running have not taken yet) and swap is under 90%. If it would have to wait, the hook also
   moves it to the background, so the wait never runs into the Bash tool's timeout, and tells you what it is
-  queued behind. A job too big for the budget still runs when nothing else heavy is running, as long as the
-  machine is healthy right now (free memory at or above 30%, swap under 90%); its own estimate is ignored then.
+  queued behind. A job too big for the budget starts once it has waited `alone_wait_s` (10 minutes) at the head
+  of the queue with nothing else heavy running on a healthy machine (free memory at or above 30%, swap under
+  90%), so it never waits forever.
 - **A foreground run cannot hang.** The hook's choice is a preflight, so two hooks can both pick foreground. A
   command that stays in the foreground is rewritten with `--fg`: `guard run --fg` waits in the queue for at most
-  `fg_wait_s` (90) seconds, then drops its ticket and exits 75 with "still queued after 90 s behind <job>; rerun
-  this command with run_in_background: true".
+  `fg_wait_s` (90) seconds, or the Bash call's own timeout less 30 s when that is shorter (the hook passes
+  `--wait S`), then drops its ticket and exits 75 with "still queued after 90 s behind <job>; rerun this command
+  with run_in_background: true".
 
 ```
 $ guard health
@@ -59,7 +62,7 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
 
 | Command | What it does |
 |---|---|
-| `guard run [--est MB] [--shape S] [--fg] -- CMD` | Waits for room (with `--fg`, at most `fg_wait_s`, then exit 75), runs CMD (one argument runs through your `$SHELL -c`), records its peak, exits with its code |
+| `guard run [--est MB] [--shape S] [--fg [--wait S]] -- CMD` | Waits for room (with `--fg`, at most `--wait` or `fg_wait_s` seconds, then exit 75), runs CMD (one argument runs through your `$SHELL -c`), records its peak, exits with its code |
 | `guard health [--json]` | Free memory, swap, level (green, yellow under 30% free, red under 15% or swap over 90%), heavy jobs, queue |
 | `guard learned [--json]` | Every shape this machine knows, with its estimate and where it came from (model, fallback, measured) |
 | `guard forget SHAPE` | Drops one shape, so the next run asks again |
@@ -83,6 +86,7 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
 | `reask_fallback_h` | `24` | A fallback guess is asked again after this |
 | `measure_light` | `true` | Wrap a light guess once so it gets measured |
 | `fg_wait_s` | `90` | How long a foreground `guard run --fg` waits in the queue before it exits 75 |
+| `alone_wait_s` | `600` | A job bigger than the budget starts after waiting this long with nothing heavy running on a healthy machine |
 
 ## How it decides
 
@@ -92,9 +96,13 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
   `VAR=value`, `cd`, shell control words (`if`, `then`, `do`, `while`, `!`, `{`, `(`; a `for x in ...` line is
   plain) and wrappers (`rtk`, `timeout N`, `nice`, `env`, `time`, `uv run`, `poetry run`…) are stripped.
   `bash -c '<cmd>'` is read inside.
-- Segments joined by `|` or a single `&` run at the same time, so their estimates add up; groups joined by `&&`,
-  `||`, `;` or a newline run one after another, so the command's estimate is the largest group. The reported
-  shape is the costliest segment.
+- Segments joined by `|` run at the same time, so their estimates add up; steps joined by `&&`, `||`, `;` or a
+  newline run one after another, so the command's estimate is the largest step. A list sent to the background
+  with a single `&` keeps running, so its estimate is added to every later step (`pytest & true; pytest` counts
+  two pytests). The reported shape is the costliest segment.
+- A command with more than one runner run is learned under its own compound key (`pytest -n 2 ; make`, members
+  of a pipe joined by ` | `, a background list marked ` &`), so its measured peak is not recorded on one of its
+  shapes. Once the compound is measured, its own peak decides.
 - Docker and podman: the client's process tree is not the container's memory, so a measured peak never lowers
   their learned estimate (it is still recorded). Detached containers (`up -d`, `run -d`) keep running after the
   client exits and are not tracked after that.
@@ -126,6 +134,14 @@ from; in your own shell run it as `python3 <plugin dir>/scripts/machine_guard.py
 - **Background runs end with the session.** `guard run` keeps its child in the same process group and forwards
   SIGINT, SIGTERM and SIGHUP. Don't detach heavy runs with `nohup`, `&` or `setsid`: they would outlive the session
   and the queue would not see them.
+
+## Limits
+
+- `case` arms and other shell syntax that needs a real parser are read as plain segments: a runner inside a
+  `case ... in a) pytest ;; esac` arm may be missed.
+- Inside `bash -c "a | b"` only the first runner shape is used; the overlap of the inner pipe is not added up.
+- Container memory: the guard measures the `docker`/`podman` client's process tree, not the container. Reading a
+  container's own memory needs the container runtime's API; the live free-memory reading still sees it.
 
 ## Uninstall
 

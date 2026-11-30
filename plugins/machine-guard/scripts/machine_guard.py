@@ -34,6 +34,7 @@ DEFAULTS = {
     "reask_fallback_h": 24,     # ask the model again this long after it failed
     "measure_light": True,      # wrap a light guess once, so its real peak gets measured
     "fg_wait_s": 90,            # a foreground `guard run --fg` waits this long in the queue, then exits 75
+    "alone_wait_s": 600,        # a job over the budget starts after waiting this long alone on a healthy machine
 }
 
 PLAIN_WORDS = frozenset("""
@@ -323,11 +324,6 @@ def split_segments(command):
     return [t for t, _ in split_ops(command)]
 
 
-def concurrent(op):
-    """True when the separator starts the next segment while this one still runs (| or a single &)."""
-    return op.replace("\n", "") in ("|", "&", "|&")
-
-
 def words(segment):
     import shlex
     try:
@@ -393,6 +389,8 @@ def parallel_flags(args):
                 i += 1
             if val:
                 out.append("%s %s" % (flag, val))
+            elif flag in ("-j", "--jobs"):
+                out.append(flag)  # make -j with no value: as many jobs as it likes (pytest -p is a plugin flag)
         i += 1
     return out
 
@@ -411,7 +409,7 @@ def python_shape(prog, args):
                 return " ".join(["python -m pytest"] + parallel_flags(rest))
             if mod in ("pip", "venv", "json.tool", "http.server", "pyflakes", "py_compile", "site", "this"):
                 return None
-            return "python -m " + mod
+            return " ".join(["python -m " + mod] + parallel_flags(rest))
         if a.startswith("-m") and len(a) > 2:
             return python_shape(prog, ["-m", a[2:]] + args[i + 1:])
         if a == "-c":
@@ -426,7 +424,7 @@ def python_shape(prog, args):
             continue
         if os.path.basename(a) == "manage.py":
             return manage_shape(args[i + 1:])
-        return "python " + a
+        return " ".join(["python " + a] + parallel_flags(args[i + 1:]))
     return None
 
 
@@ -483,7 +481,7 @@ def segment_shape(argv):
         if "-e" in args or "--eval" in args:
             return "node -e"
         pos = positional(args)
-        return "node " + pos[0] if pos else None
+        return " ".join(["node " + pos[0]] + parallel_flags(args)) if pos else None
     if prog in ("make", "gmake"):
         targets = [a for a in positional(args) if "=" not in a]
         return " ".join([prog] + targets[:3] + parallel_flags(args))
@@ -522,24 +520,56 @@ def segment_shape(argv):
 
 
 def seg_shape(segment):
-    """The shape of one segment. A known plain program is settled without importing shlex."""
+    """The shape of one segment. shlex is imported only for a segment with quotes, backslashes or a comment."""
     if is_plain_word(segment):
         return None
-    return segment_shape(words(segment))
+    return segment_shape(words(segment) if re.search(r"['\"\\#]", segment) else segment.split())
 
 
-def command_groups(command):
-    """[[shape, ...], ...]: runner shapes per group. A group's segments run at the same time (joined by | or a
-    single &); the groups run one after another (&&, ||, ;, newline). Repeats are kept: `a | a` is two runs."""
-    groups, cur = [], []
+def command_steps(command):
+    """(groups, parts). groups is [[shape, ...], ...]: the runner shapes that run at the same time, one list per
+    step. Segments joined by | run together; pipelines joined by &&, ||, ; or a newline run in turn. A list sent to
+    the background with a single & keeps running, so its shapes join every later step (and a last step of their
+    own when the command ends with it). Repeats are kept: `a | a` is two runs. parts is one text per pipeline that
+    has a runner ("a | b", "c &" when backgrounded), for the compound shape key."""
+    groups, parts, bg, lst, pipe, pending = [], [], [], [], [], False
     for seg, op in split_ops(command):
         s = seg_shape(seg)
         if s:
-            cur.append(s)
-        if not concurrent(op):
-            groups.append(cur)
-            cur = []
-    return [g for g in groups if g]
+            pipe.append(s)
+        o = op.replace("\n", "") or ("" if not op else ";")
+        if o in ("|", "|&"):
+            continue
+        if o == "&":
+            bg.extend(lst + pipe)
+            if pipe:
+                parts.append(" | ".join(pipe) + " &")
+            lst, pipe, pending = [], [], bool(bg)
+            continue
+        if pipe:
+            groups.append(bg + pipe)
+            parts.append(" | ".join(pipe))
+            pending = False
+        lst = lst + pipe if o in ("&&", "||") else []
+        pipe = []
+    if pending:
+        groups.append(list(bg))
+    return groups, parts
+
+
+def command_groups(command):
+    """The groups of command_steps: the runner shapes that run at the same time, one list per step."""
+    return command_steps(command)[0]
+
+
+def command_key(command):
+    """The learned-list key for a whole command: its one runner shape, or for more than one runner run the
+    compound "a | b ; c &" (steps joined by " ; "), so a compound's peak is not recorded on one of its shapes."""
+    groups, parts = command_steps(command)
+    runs = sum(len(p.split(" | ")) for p in parts)
+    if runs > 1:
+        return " ; ".join(parts)
+    return groups[0][0] if groups else None
 
 
 def command_shape(command):
@@ -634,7 +664,8 @@ def record_peak(shape, peak_mb, cfg):
         entry = data.get(shape, {})
         peaks = (entry.get("peaks") or [])[-4:] + [round(peak_mb)]
         est = max(peaks)
-        if shape.split()[0] in CONTAINER_CLIENTS:  # the client's tree is not the container's memory
+        if any(p.split()[:1] and p.split()[0] in CONTAINER_CLIENTS for p in re.split(r" [;|] ", shape)):
+            # the client's tree is not the container's memory
             est = max(est, int(entry.get("est_mb") or 0))
         entry.update(peaks=peaks, est_mb=est, heavy=est >= int(cfg["heavy_mb"]), source="measured", at=time.time())
         data[shape] = entry
@@ -689,24 +720,34 @@ def queued(drop_dead=True):
     return out
 
 
+def heavy_jobs(jobs, cfg):
+    return [j for j in jobs if j.get("est_mb", 0) >= int(cfg["heavy_mb"])]
+
+
+def healthy(mem, cfg):
+    """True when free memory is at or above min_free_pct and swap below max_swap_pct right now (unreadable: True)."""
+    free, swap = mem.get("free_pct"), mem.get("swap_pct")
+    return (free is None or free >= float(cfg["min_free_pct"])) and (
+        swap is None or swap < float(cfg["max_swap_pct"]))
+
+
 def fits(est_mb, cfg, mem=None, jobs=None):
-    """(ok, why). With no heavy job running it fits when the machine is healthy right now (free memory at or above
-    min_free_pct, swap below max_swap_pct); the job's own estimate is ignored, so a job bigger than the whole
-    budget still runs, alone, on a healthy machine. With heavy jobs running it fits when free memory stays >=
-    min_free_pct after its estimate plus what those jobs have not taken yet, and swap is below max_swap_pct.
-    Unreadable memory is ok."""
+    """(ok, why). It fits when free memory stays >= min_free_pct after its estimate plus what running heavy jobs
+    have not taken yet, and swap is below max_swap_pct. A job bigger than the budget does not fit; admit() starts
+    it after alone_wait_s with nothing heavy running on a healthy machine. Unreadable memory is ok; with the total
+    unreadable only the free percentage itself is checked."""
     mem = memory_state() if mem is None else mem
     jobs = running_jobs(read_ps()) if jobs is None else jobs
-    heavy = [j for j in jobs if j.get("est_mb", 0) >= int(cfg["heavy_mb"])]
+    heavy = heavy_jobs(jobs, cfg)
     free, swap, total = mem.get("free_pct"), mem.get("swap_pct"), mem.get("total_mb")
-    if free is None or (heavy and not total):
+    if free is None:
         return True, "memory unreadable"
     if swap is not None and swap >= float(cfg["max_swap_pct"]):
         return False, "swap %.0f%% >= %s%%" % (swap, cfg["max_swap_pct"])
-    if not heavy:
-        if free < float(cfg["min_free_pct"]):
-            return False, "free %.0f%% < %s%% with nothing heavy running" % (free, cfg["min_free_pct"])
-        return True, "nothing heavy running, free %.0f%%" % free
+    if not total:
+        if heavy or free >= float(cfg["min_free_pct"]):
+            return True, "total memory unreadable, free %.0f%%" % free
+        return False, "free %.0f%% < %s%%" % (free, cfg["min_free_pct"])
     reserve = sum(max(0.0, j.get("est_mb", 0) - j.get("rss_mb", 0)) for j in heavy)
     after = free - 100.0 * (est_mb + reserve) / total
     if after < float(cfg["min_free_pct"]):
@@ -730,22 +771,32 @@ def busy_line(est_mb, mem, jobs, why):
 # ---------------------------------------------------------------- hook
 
 def decide(command, cfg, ask=True):
-    """dict(shapes, shape, est_mb, heavy, wrap) for a command. shape is the costliest runner segment; est_mb adds
-    up segments that run at the same time (a pipe, a single &) and takes the max over groups that run in turn."""
+    """dict(shapes, shape, key, est_mb, heavy, wrap, source) for a command. shape is the costliest runner segment;
+    key is what `guard run --shape` records the peak on (command_key). est_mb adds up segments that run at the same
+    time (a pipe, a single &) and takes the max over steps that run in turn, unless the key itself was measured."""
     groups = command_groups(command)
     shapes, _ = command_shape(command)
     if not shapes:
-        return dict(shapes=[], shape=None, est_mb=0, heavy=False, wrap=False, source=None)
+        return dict(shapes=[], shape=None, key=None, est_mb=0, heavy=False, wrap=False, source=None)
+    key = command_key(command)
+    known = learned()
+    measured = known.get(key) if key not in shapes and (known.get(key) or {}).get("source") == "measured" else None
+    if measured:
+        est_mb = int(measured.get("est_mb", 0))
+        heavy = est_mb >= int(cfg["heavy_mb"])
+        return dict(shapes=shapes, shape=max(shapes, key=lambda s: (known.get(s) or {}).get("est_mb", 0)), key=key,
+                    est_mb=est_mb, heavy=heavy, wrap=heavy, source="measured")
     total = None
-    if ask and any(s not in learned() for s in shapes):
+    if ask and any(s not in known for s in shapes):
         total = memory_state().get("total_mb")
     entries = {s: estimate(s, command, cfg, total, ask=ask) for s in shapes}
     shape = max(shapes, key=lambda s: entries[s].get("est_mb", 0))  # the first of equals
-    entry = entries[shape]
+    entry = entries[shape] if key == shape else (known.get(key) or {})
     est_mb = int(max(sum(entries[s].get("est_mb", 0) for s in g) for g in groups))
     heavy = est_mb >= int(cfg["heavy_mb"]) or any(e.get("heavy") for e in entries.values())
     wrap = heavy or (bool(cfg.get("measure_light")) and entry.get("source") != "measured")
-    return dict(shapes=shapes, shape=shape, est_mb=est_mb, heavy=heavy, wrap=wrap, source=entry.get("source"))
+    return dict(shapes=shapes, shape=shape, key=key, est_mb=est_mb, heavy=heavy, wrap=wrap,
+                source=entries[shape].get("source"))
 
 
 def guard_exe():
@@ -759,7 +810,7 @@ def guard_exe():
 LEADING_CD = re.compile(r"""\A(\s*(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|<>()`\\"']+)\s*&&\s*)+)(\S.*)\Z""", re.S)
 
 
-def wrapped(command, est_mb, shape, fg=False):
+def wrapped(command, est_mb, shape, fg=False, wait=None):
     """The `guard run` command line. Leading `cd DIR &&` segments stay outside, so the cwd change survives."""
     import shlex
     head = ""
@@ -768,8 +819,9 @@ def wrapped(command, est_mb, shape, fg=False):
     # so the command is wrapped whole (a redirection such as 2>&1 is not a separator).
     if m and not re.search(r";|\n|\|\||(?<![&<>])&(?![&>])", m.group(2)):
         head, command = m.group(1), m.group(2)
+    opts = (" --fg" if fg else "") + (" --wait %d" % wait if wait is not None else "")
     return "%s%s run --est %d --shape %s%s -- %s" % (head, shlex.quote(guard_exe()), est_mb, shlex.quote(shape),
-                                                     " --fg" if fg else "", shlex.quote(command))
+                                                     opts, shlex.quote(command))
 
 
 def hook(stdin=None, stdout=None):
@@ -814,8 +866,15 @@ def hook(stdin=None, stdout=None):
             tool_input = dict(tool_input, run_in_background=True)
     if cfg.get("mode") == "block":
         return 0  # block mode never rewrites: it only denies while busy
-    fg = not tool_input.get("run_in_background")  # a foreground run may not wait forever: see admit(fg_wait_s)
-    updated = dict(tool_input, command=wrapped(command, d["est_mb"], d["shape"], fg))
+    fg = not tool_input.get("run_in_background")  # a foreground run may not wait forever: see admit()
+    wait = None
+    if fg:  # leave the Bash tool 30 s of its own timeout (ms, default 2 min) for the run's start
+        try:
+            timeout_s = float(tool_input.get("timeout") or 120000) / 1000.0
+        except (TypeError, ValueError):
+            timeout_s = 120.0
+        wait = int(min(float(cfg["fg_wait_s"]), max(0.0, timeout_s - 30)))
+    updated = dict(tool_input, command=wrapped(command, d["est_mb"], d["key"], fg, wait))
     out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "updatedInput": updated}
     json.dump(out, stdout)
     return 0
@@ -823,18 +882,21 @@ def hook(stdin=None, stdout=None):
 
 # ---------------------------------------------------------------- guard run
 
-def admit(est_mb, shape, cfg, say, fg=False):
-    """Wait in the FIFO queue until this job is at the head and fits. Light jobs never wait. Returns (True, '') once
-    admitted, or (False, <job it waited behind>) when a foreground run (fg) has waited fg_wait_s."""
+def admit(est_mb, shape, cfg, say, fg=False, wait=None):
+    """Wait in the FIFO queue until this job is at the head and fits. Light jobs never wait. A head job that does
+    not fit starts anyway once it has waited alone_wait_s with nothing heavy running on a healthy machine, so a job
+    bigger than the budget never waits forever. Returns (True, '') once admitted, or (False, <job it waited
+    behind>) when a foreground run (fg) has waited `wait` seconds (fg_wait_s when None)."""
     import time
     if est_mb < int(cfg["heavy_mb"]):
         return True, ""
+    wait = float(cfg["fg_wait_s"]) if wait is None else float(wait)
     ticket = "%020d-%d" % (time.time_ns(), os.getpid())
     tpath = path("queue", ticket + ".json")
     start = time.time()
     with Lock("queue.lock"):
         write_json(tpath, dict(pid=os.getpid(), shape=shape, est_mb=est_mb, at=start))
-    told = False
+    told, alone_since = False, None
     try:
         while True:
             with Lock("queue.lock"):
@@ -843,6 +905,13 @@ def admit(est_mb, shape, cfg, say, fg=False):
                 if head:
                     mem, jobs = memory_state(), running_jobs(read_ps())
                     ok, why = fits(est_mb, cfg, mem, jobs)
+                    if ok or heavy_jobs(jobs, cfg) or not healthy(mem, cfg):
+                        alone_since = None
+                    else:
+                        alone_since = alone_since or time.time()
+                        if time.time() - alone_since >= float(cfg["alone_wait_s"]):
+                            ok, why = True, "alone on a healthy machine for %g s; %s" % (
+                                float(cfg["alone_wait_s"]), why)
                     if ok:
                         write_json(path("running", "%d.json" % os.getpid()), dict(
                             pid=os.getpid(), child=None, shape=shape, est_mb=est_mb, started=time.time(), cmd=""))
@@ -855,7 +924,7 @@ def admit(est_mb, shape, cfg, say, fg=False):
             if not told:
                 say(busy_line(est_mb, mem, jobs, why))
                 told = True
-            left = float(cfg["fg_wait_s"]) - (time.time() - start)
+            left = wait - (time.time() - start)
             if fg and left <= 0:
                 return False, describe_job(jobs[0]) if jobs else "the queue"
             time.sleep(min(float(cfg["poll_s"]), left) if fg else float(cfg["poll_s"]))
@@ -867,13 +936,14 @@ def admit(est_mb, shape, cfg, say, fg=False):
 
 
 def run(argv, say=None):
-    """guard run [--est MB] [--shape S] [--fg] -- CMD...: returns the child's exit code (75: --fg gave up queueing)."""
+    """guard run [--est MB] [--shape S] [--fg [--wait S]] -- CMD...: returns the child's exit code (75: --fg gave
+    up queueing after --wait seconds, fg_wait_s by default)."""
     import signal
     import subprocess
     import threading
     import time
     say = say or (lambda line: print(line, file=sys.stderr, flush=True))
-    est, shape, fg = None, None, False
+    est, shape, fg, wait = None, None, False, None
     if "--" in argv:
         opts, cmd = argv[:argv.index("--")], argv[argv.index("--") + 1:]
     else:
@@ -889,23 +959,30 @@ def run(argv, say=None):
         elif opts[i] == "--fg":
             fg = True
             i += 1
+        elif opts[i] == "--wait" and i + 1 < len(opts):
+            try:
+                wait = max(0.0, float(opts[i + 1]))
+            except ValueError:
+                say("guard run: --wait takes seconds, not %s" % opts[i + 1])
+                return 2
+            i += 2
         else:
             say("guard run: unknown option %s" % opts[i])
             return 2
     if not cmd:
-        say("usage: guard run [--est MB] [--shape S] [--fg] -- CMD...")
+        say("usage: guard run [--est MB] [--shape S] [--fg [--wait S]] -- CMD...")
         return 2
     text = cmd[0] if len(cmd) == 1 else " ".join(cmd)
     cfg = config()
+    wait = float(cfg["fg_wait_s"]) if wait is None else wait
     if shape is None:
-        shapes, _ = command_shape(text)
-        shape = shapes[0] if shapes else (os.path.basename(cmd[0].split()[0]) if cmd[0].split() else "?")
+        shape = command_key(text) or (os.path.basename(cmd[0].split()[0]) if cmd[0].split() else "?")
     if est is None:
-        est = int(estimate(shape, text, cfg, ask=False).get("est_mb", 0))
-    admitted, behind = admit(est, shape, cfg, say, fg)
+        est = int(decide(text, cfg, ask=False)["est_mb"])  # no runner in it (`guard run -- true`): 0, light
+    admitted, behind = admit(est, shape, cfg, say, fg, wait)
     if not admitted:
         say("machine-guard: still queued after %g s behind %s; rerun this command with run_in_background: true" % (
-            float(cfg["fg_wait_s"]), behind))
+            wait, behind))
         return 75
     reg = path("running", "%d.json" % os.getpid())
     shell = os.environ.get("SHELL") or "/bin/sh"
