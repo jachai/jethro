@@ -18,8 +18,8 @@ Only when it says `never`, run `sweep schedule ensure`. It installs a job (launc
 systemd user timer or cron on Linux) that wakes every 30 minutes (`stop_interval_minutes`) to stop
 closed sessions and runs `run --apply --spawn-interview` every 12 hours (`interval_minutes`), and
 prints a line saying so. An older installed job is upgraded by `ensure` (and by `status`), which
-prints `upgraded the scheduled job: …`; run `sweep schedule ensure` once if `status` shows an
-older install. Tell the user that line in your
+prints `upgraded the scheduled job: …`; `sweep schedule status` upgrades an outdated installed job
+too and prints the same line first. Tell the user that line in your
 reply, including how to remove it (`sweep schedule uninstall`). If a permission check denies it,
 give the user the command to type as `! <the same command>`, and carry on with Step 1.
 
@@ -45,13 +45,13 @@ give the user the command to type as `! <the same command>`, and carry on with S
 ## Held memory and orphans
 
 `sweep scan` ends with `Held: N closed sessions, X GB` when sessions named "✅ …" or "(retired)" still
-hold processes. The job stops them every 30 minutes (`stop-held`: idle at least `held_grace_minutes`,
-10; it only runs `claude stop`, never `claude rm`). To do it now, run `sweep stop-held` (dry run) and
+hold processes. The job stops them every 30 minutes (`stop-held`: first seen closed at least
+`held_grace_minutes` ago, 10, however active it has been since; it only runs `claude stop`, never `claude rm`). To do it now, run `sweep stop-held` (dry run) and
 then `sweep stop-held --apply`, which takes the run lock and may be blocked by a permission check; if
 so give the user `! sweep stop-held --apply`.
 
 When `scan` shows `Orphans: …`, run `sweep orphans`: heavy runner processes with no Claude session
-above them, inside a session's folder. **Never kill one on your own.** Ask the user, for each
+above them: inside a session's folder, or detached (folder `?`). **Never kill one on your own.** Ask the user, for each
 (pid, age, MB, command, folder), kill or keep, and run `kill <pid>` only for the ones they say kill,
 one per Bash call.
 

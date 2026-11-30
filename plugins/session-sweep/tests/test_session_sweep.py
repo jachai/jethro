@@ -392,10 +392,28 @@ class Upgrade(Env):
         self.assertIn("upgraded the scheduled job", self.run_cli("status"))
         self.assertEqual(cs.load_json(self.cfg / "session-sweep/schedule.json", {})["job_version"], cs.JOB_VERSION)
 
+    def test_schedule_status_upgrades_an_old_job_but_not_a_current_or_declined_one(self):
+        self.write_schedule(state="installed", job_version=1)
+        with mock.patch.object(cs, "schedule_install", side_effect=lambda: self.write_schedule(
+                state="installed", job_version=cs.JOB_VERSION)) as inst:
+            out = self.run_cli("schedule", "status")
+        inst.assert_called_once()
+        self.assertIn("upgraded the scheduled job", out)
+        self.assertIn('"job_version": %d' % cs.JOB_VERSION, out)
+        for sched in ({"state": "installed", "job_version": cs.JOB_VERSION}, {"state": "declined"}):
+            self.write_schedule(**sched)
+            with mock.patch.object(cs, "schedule_install") as inst:
+                self.assertNotIn("upgraded", self.run_cli("schedule", "status"))
+            inst.assert_not_called()
+
 
 class StopHeld(Env):
     def held(self, sid, name="✅ finished work", idle_h=1, **kw):
         return self.session(sid, state="working", idle_h=idle_h, name=name, pid=kw.pop("pid", 100), **kw)
+
+    def seen(self, **minutes_ago):
+        """Record when the sweep first saw each session held: seen(done0001=40)."""
+        cs.save_json(self.cfg / "session-sweep/held_seen.json", {k: time.time() - m * 60 for k, m in minutes_ago.items()})
 
     def test_stops_only_closed_and_retired_background_sessions_with_a_pid_past_the_grace(self):
         self.held("done0001", pid=101)
@@ -406,6 +424,7 @@ class StopHeld(Env):
         self.agents[-1].pop("pid")
         self.held("term0001", kind="interactive", pid=106)
         self.held("self0001", pid=107)
+        self.seen(done0001=40, old00001=40, fresh001=1, plain001=40, nopid001=40, term0001=40, self0001=40)
         with mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": str(self.cfg / "jobs/self0001")}):
             out = self.run_cli("stop-held", "--apply")
         self.assertEqual(sorted(self.stops()), ["done0001", "old00001"])
@@ -414,8 +433,23 @@ class StopHeld(Env):
         events = [json.loads(l)["event"] for l in (self.cfg / "session-sweep/log.jsonl").read_text().splitlines()]
         self.assertEqual(events.count("stopped"), 2)
 
+    def test_grace_counts_from_first_seen_held_not_from_idle_time(self):
+        self.held("busy0001", idle_h=1 / 60.0, pid=301)          # idle 1 minute: it keeps waking
+        self.held("new00001", idle_h=5, pid=302)                  # long idle but only just closed
+        self.held("open0001", name="still going", pid=303)
+        self.seen(busy0001=40, open0001=40, gone0001=40)
+        out = self.run_cli("stop-held")
+        self.assertIn("busy0001", out)
+        self.assertNotIn("new00001", out)
+        seen = cs.load_json(self.cfg / "session-sweep/held_seen.json", {})
+        self.assertEqual(sorted(seen), ["busy0001", "new00001"])  # recorded new, pruned the no longer held
+        self.assertEqual(self.stops(), [])
+        self.run_cli("stop-held", "--apply")
+        self.assertEqual(self.stops(), ["busy0001"])
+
     def test_dry_run_stops_nothing_and_reports_mb(self):
         self.held("done0002", pid=200)
+        self.seen(done0002=40)
         self.ps((200, 1, 700, "claude --bg"), (201, 200, 324, "node server.js"))
         out = self.run_cli("stop-held")
         self.assertEqual(self.stops(), [])
@@ -425,6 +459,7 @@ class StopHeld(Env):
 
     def test_a_failed_stop_is_logged(self):
         self.held("done0003")
+        self.seen(done0003=40)
         real = cs.claude
 
         def claude(*args, **kw):
@@ -438,6 +473,7 @@ class StopHeld(Env):
 
     def test_tick_runs_the_full_sweep_only_when_due(self):
         self.held("done0004")
+        self.seen(done0004=40)
         self.session("done0005", idle_h=30)
         out = self.run_cli("tick")
         self.assertEqual(self.stops(), ["done0004"])
@@ -480,20 +516,34 @@ class Orphans(Env):
     def test_finds_runners_with_no_claude_above_them_inside_a_session_dir(self):
         self.ps((10, 1, 5, "claude"), (11, 10, 900, "pytest -n 4"),                    # under a claude process
                 (20, 1, 700, "/usr/bin/python3 -m pytest tests"), (21, 20, 500, "python worker.py"),   # orphan tree
-                (30, 1, 900, "node server.js"),                                          # outside any session dir
+                (30, 1, 900, "node server.js"),                                          # detached, no session dir: "?"
                 (40, 1, 50, "python tiny.py"),                                           # too small
                 (50, 1, 900, "/usr/bin/vim notes.txt"))                                  # not a runner
         self.cwds(pid_11="/repo/.claude/worktrees/fix-y", pid_20="/repo/.claude/worktrees/fix-y/tests",
                   pid_21="/repo/.claude/worktrees/fix-y", pid_30="/elsewhere", pid_40="/repo/.claude/worktrees/fix-z",
                   pid_50="/repo/.claude/worktrees/fix-y")
         rows = json.loads(self.run_cli("orphans", "--json"))
-        self.assertEqual([(r["pid"], r["mb"], r["where"]) for r in rows], [(20, 1200, "/repo/.claude/worktrees/fix-y")])
+        self.assertEqual([(r["pid"], r["mb"], r["where"]) for r in rows],
+                         [(20, 1200, "/repo/.claude/worktrees/fix-y"), (30, 900, "?")])
         out = self.run_cli("orphans")
         self.assertIn("python3 -m pytest", out)
         self.assertIn("Nothing was killed. Ask the user kill/keep for each; kill only on their word: kill <pid> …", out)
         self.assertEqual(json.loads(self.run_cli("orphans", "--json", "--min-mb", "40"))[-1]["pid"], 40)
-        self.assertIn("Orphans: 1 heavy processes with no Claude session (1.2 GB): session-sweep orphans",
+        self.assertIn("Orphans: 2 heavy processes with no Claude session (2.1 GB): session-sweep orphans",
                       self.run_cli("scan"))
+
+    def test_tree_total_is_what_counts_and_there_is_one_row_per_root(self):
+        self.ps((70, 1, 50, "python3 run_all.py"), *[(71 + i, 70, 250, "python3 worker.py") for i in range(8)])
+        rows = json.loads(self.run_cli("orphans", "--json"))
+        self.assertEqual([(r["pid"], r["mb"]) for r in rows], [(70, 2050)])
+        self.assertEqual(json.loads(self.run_cli("orphans", "--json", "--min-mb", "3000")), [])
+
+    def test_detached_tree_is_listed_but_a_live_non_claude_parent_is_not(self):
+        self.ps((80, 1, 900, "pytest -x"),                               # reparented to init: its parent died
+                (90, 5, 900, "pytest -x"), (5, 1, 2, "-zsh"),            # the user's own terminal run
+                (91, 5, 900, "node /repo/.claude/worktrees/fix-y/s.js"))  # a session folder still annotates
+        rows = {r["pid"]: r["where"] for r in json.loads(self.run_cli("orphans", "--json"))}
+        self.assertEqual(rows, {80: "?", 91: "/repo/.claude/worktrees/fix-y"})
 
     def test_command_line_naming_a_session_dir_counts(self):
         self.ps((60, 1, 800, "node /repo/.claude/worktrees/fix-z/server.js"))

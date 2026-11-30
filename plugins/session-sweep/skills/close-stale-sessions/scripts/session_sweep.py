@@ -47,7 +47,7 @@ DEFAULTS = {
     "archive_days": 30,        # how long closed sessions stay restorable
     "interval_minutes": 720,   # how often the full sweep runs (12 hours)
     "stop_interval_minutes": 30,   # how often the job stops closed sessions' processes; 0 = off, job runs `run`
-    "held_grace_minutes": 10,  # a closed (✅) or retired session must be idle this long before it is stopped
+    "held_grace_minutes": 10,  # a closed (✅) or retired session is stopped this long after the sweep first saw it held
     "orphan_min_mb": 300,      # `orphans` lists runner processes holding at least this much
     "interview": True,         # let the scheduled job start an interview session
     "interview_model": "sonnet",
@@ -536,16 +536,34 @@ def spawn_interview(rows, cfg):
 
 # ---------------------------------------------------------------- stopping held sessions
 
-def held_candidates(sessions, cfg):
-    """Live background sessions the guide closed or retired that still hold a process and have been idle past the grace."""
+def held_now(sessions):
+    """Live background sessions the guide closed or retired that still hold a process (never the one running this)."""
     own = os.path.basename(os.environ.get("CLAUDE_JOB_DIR", "").rstrip("/")) or None
-    return [s for s in sessions if s["id"] != own and s["in_view"] and s["kind"] == "background" and is_held(s)
-            and s["idle_h"] * 60 >= cfg["held_grace_minutes"]]
+    return [s for s in sessions if s["id"] != own and s["in_view"] and s["kind"] == "background" and is_held(s)]
+
+
+def record_held_seen(sessions, now=None):
+    """{id: first time the sweep saw it held}. Ids no longer held are dropped, so a session that is reopened and closed
+    again starts a new grace. Activity does not reset it."""
+    now = time.time() if now is None else now
+    old = load_json(data_dir() / "held_seen.json", {})
+    old = old if isinstance(old, dict) else {}
+    seen = {s["id"]: old[s["id"]] if isinstance(old.get(s["id"]), (int, float)) else now for s in held_now(sessions)}
+    if seen != old:
+        save_json(data_dir() / "held_seen.json", seen)
+    return seen
+
+
+def held_candidates(sessions, cfg, seen, now=None):
+    """Held sessions first seen held at least `held_grace_minutes` ago, however recently they were active."""
+    now = time.time() if now is None else now
+    return [s for s in held_now(sessions) if now - seen.get(s["id"], now) >= cfg["held_grace_minutes"] * 60]
 
 
 def do_stop_held(cfg, apply, as_json=False):
     """Stop (never remove) the held sessions. Call with the RunLock held."""
-    cands = held_candidates(load_sessions(), cfg)
+    sessions = load_sessions()
+    cands = held_candidates(sessions, cfg, record_held_seen(sessions))
     out = [dict(id=s["id"], name=s["name"], mb=s["mb"] or 0, idle_h=round(s["idle_h"], 1)) for s in cands]
     if apply:
         for r in out:
@@ -601,25 +619,36 @@ def inside(path, root):
 
 
 def find_orphans(procs, min_mb):
-    """Heavy runner processes with no Claude process above them, working inside a session's folder.
-    One row per tree (the top process), with the tree's MB."""
+    """Heavy runner process trees with no Claude process above them. One row per tree root, with the tree's combined MB
+    (min_mb applies to the tree). A tree is listed when it works inside a session's folder (`where`), or when its root
+    was reparented to init (ppid 1: detached from its dead parent, `where` is "?"). A tree whose parent is still a live
+    non-Claude process outside a session folder is the user's own terminal run and is left out."""
     dirs = session_dirs()
     kids = children_map(procs)
-    found = {}
-    for p in procs.values():
-        words = [os.path.basename(w) for w in p["command"].split()[:2]]
-        if (p["rss_mb"] < min_mb or p["pid"] == os.getpid() or "session_sweep" in p["command"]
-                or has_claude_ancestor(procs, p["pid"]) or not any(RUNNER.match(w) for w in words)):
+    cand = {p["pid"] for p in procs.values()
+            if p["pid"] != os.getpid() and "session_sweep" not in p["command"] and not has_claude_ancestor(procs, p["pid"])
+            and any(RUNNER.match(os.path.basename(w)) for w in p["command"].split()[:2])}
+    rows = []
+    for pid in cand:
+        root = procs[pid]
+        if root["ppid"] in cand:
             continue
-        where = next((d for d in sorted(dirs) if d in p["command"]), None)
+        pids = tree_pids(procs, pid, kids)
+        mb = sum(procs[x]["rss_mb"] for x in pids)
+        if mb < min_mb:
+            continue
+        where = next((d for x in pids for d in sorted(dirs) if d in procs[x]["command"]), None)
         if not where:
-            cwd = proc_cwd(p["pid"])
-            where = next((d for d in sorted(dirs) if cwd and inside(os.path.normpath(cwd), d)), None)
+            for x in pids:
+                cwd = proc_cwd(x)
+                where = next((d for d in sorted(dirs) if cwd and inside(os.path.normpath(cwd), d)), None)
+                if where:
+                    break
+        if not where and root["ppid"] == 1:
+            where = "?"
         if where:
-            found[p["pid"]] = where
-    rows = [dict(pid=pid, age_h=round(procs[pid]["age_s"] / 3600.0, 1), mb=int(round(tree_mb(procs, pid, kids))),
-                 command=procs[pid]["command"][:80], where=where)
-            for pid, where in found.items() if procs[pid]["ppid"] not in found]
+            rows.append(dict(pid=pid, age_h=round(root["age_s"] / 3600.0, 1), mb=int(round(mb)),
+                             command=root["command"][:80], where=where))
     return sorted(rows, key=lambda r: -r["mb"])
 
 
@@ -963,16 +992,23 @@ def cmd_schedule(a):
         else:
             print("the scheduled job is installed")
     else:
+        upgrade_outdated_job()
         print(json.dumps(load_json(data_dir() / "schedule.json", {"state": "never"}), indent=1))
 
 
-def cmd_status(a):
+def upgrade_outdated_job():
+    """Reinstall an installed job written by an older version and print the result; nothing for a current or
+    uninstalled job. `status` and `schedule status` (the skill's Step 0) both call it."""
     if schedule_outdated():
         try:
             schedule_install()
             print(upgrade_message())
         except (OSError, subprocess.SubprocessError) as e:
             print("could not upgrade the scheduled job: %s" % e)
+
+
+def cmd_status(a):
+    upgrade_outdated_job()
     print("schedule: %s" % schedule_state())
     runs = []
     path = data_dir() / "log.jsonl"
