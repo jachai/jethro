@@ -74,6 +74,7 @@ class GuideTitleBase(unittest.TestCase):
                             "SESSION_GUIDE_DONE_PREFIX", "SESSION_GUIDE_WATCHED_PREFIX", "SESSION_GUIDE_ACTIVE_PREFIX",
                             "SESSION_GUIDE_NEW_SESSION_MINUTES", "SESSION_GUIDE_SLEEP_HOURS")}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0",  # never the network, nor ~/.claude.json
+                   SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull,  # nor this machine's memory and processes
                    SESSION_GUIDE_FINISHED_HOURS="0")  # the finished paragraph is tested in test_guide_finished
         env.update(extra_env)
         return subprocess.run([sys.executable, SCRIPT] + list(args), input=stdin, capture_output=True, text=True,
@@ -628,7 +629,8 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         path = self.job(WORKER, "billing lead", alive=True)
         self.run_script("done", WORKER)
-        self.assertNotIn("Held", self.run_script("sweep", CLAUDE_CODE_SESSION_ID=GUIDE).stdout)
+        self.assertNotIn("CLOSE message", self.hook().stdout)  # no message for a title that has nothing to change
+        self.assertIn("claude stop " + WORKER[:8], self.run_script("sweep", CLAUDE_CODE_SESSION_ID=GUIDE).stdout)
         self.assertEqual(json.load(open(path))["name"], "billing lead")
         self.job(WORKER, "billing lead")  # the process ended
         self.run_script("sweep", CLAUDE_CODE_SESSION_ID=GUIDE)

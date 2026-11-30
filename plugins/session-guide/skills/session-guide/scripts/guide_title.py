@@ -6,10 +6,11 @@
     python3 guide_title.py retire [<id>] [--to <uds:socket>] [--force | --check]
                                                                it handed over: faded red title, never red again
     python3 guide_title.py guided [<id>]                       a MANAGED worker: orange blocks + "(g) " first
-    python3 guide_title.py launch [--watched] [--allow-ask] [--lean] -- <claude args…>
+    python3 guide_title.py launch [--watched] [--allow-ask] [--lean] [--force] -- <claude args…>
                                                                start a worker with `claude --bg`, marked guided at once,
                                                                AskUserQuestion denied (--allow-ask: kept; --lean: also
-                                                               Artifact, Workflow, SendFeedback, ReportFindings)
+                                                               Artifact, Workflow, SendFeedback, ReportFindings);
+                                                               refuses on a red machine unless --force
                                      [--stream <key> | --successor-of <id>] [--ledger <ledger.md>]
                                                                its stream (project) icon, or the one its predecessor
                                                                had; --ledger is the guide's, for a launch by a worker
@@ -57,7 +58,8 @@ runs: a live process, and a job that is not done); new is the live count of sess
 active in the last 12 hours with no row there (see sweep). To pick your own format, set SESSION_GUIDE_TITLE (for
 hooks: in settings.json "env") with {managed}, {watched}, {active}, {new} and {tracked} (managed + watched)
 placeholders, {idle_note} (" · 15 idle 4d" when the last audit found decided work with no worker, else empty; or
-{idle} and {oldest} on their own), plus {slug} (the ledger's folder name) and {host} (this machine's short host name), which tell two
+{idle} and {oldest} on their own), {held_note} (" · 🧠 4.1 GB held" when closed sessions still hold more than
+SESSION_GUIDE_HELD_GB, default 1, else empty; or {held_gb} on its own: "4.1"), plus {slug} (the ledger's folder name) and {host} (this machine's short host name), which tell two
 guides apart when Remote Control shows another machine's sessions too. A format without them still works. Avoid `*`: some title tools strip markdown. Keep
 the "🟥🟥 Sessions Manager" start if you use claude-top: it falls back to it for a session without a marker. The
 marker is
@@ -94,6 +96,14 @@ Artifact, Workflow, SendFeedback and ReportFindings. A worker may start its own 
 and, when the caller is not that ledger's guide, ends with the line "Now send your guide: HANDED OFF: successor ..."
 for it to send; reconcile (guide_reconcile.py) shows a SUCCESSOR STARTED flag from the note until the row exists. It
 warns, and starts anyway, when the prompt names no `uds:` socket or the folder is not one Claude Code trusts.
+
+Before it starts anything, `launch` reads the machine's memory (guide_machine.py): free memory under 15% or swap over
+90% (machine-guard's config.json thresholds, when it exists) refuses with exit 1 unless `--force`; under 30% free only
+warns. Both name the closed sessions that still hold memory, largest first, as one `claude stop a && claude stop b`
+line. `done <id>` prints `claude stop <id8>` for a closed session a live process still holds, and `done --closable`
+one combined line for all of them: CLOSE changes the title, only `claude stop` frees the memory. The hook shows a
+guide `machine: 🟡 ...` (🔴 when red) when the machine is yellow or red, from a 60-second cache
+($CLAUDE_CONFIG_DIR/session-guide/machine.json); on red it also orders one PushNotification, at most every 30 minutes.
 
 Every prompt of a live guide starts with "Now: <local date, time and zone>": a guide's own guess of the time drifts.
 
@@ -181,7 +191,7 @@ import sys
 import time
 
 TITLE = ("\U0001f7e5\U0001f7e5 Sessions Manager \u00b7 {slug} ({managed} managed \u00b7 {watched} watched"
-         " \u00b7 {active} active \u00b7 {new} new{idle_note}) \U0001f7e5\U0001f7e5")
+         " \u00b7 {active} active \u00b7 {new} new{idle_note}{held_note}) \U0001f7e5\U0001f7e5")
 RETIRED_TITLE = ("\U0001f39f\ufe0f\U0001f39f\ufe0f Sessions Manager (retired)"
                  " \U0001f39f\ufe0f\U0001f39f\ufe0f")
 GUIDED_PREFIX = "\U0001f7e7\U0001f7e7 (g) "
@@ -211,6 +221,7 @@ UNANSWERED = "\u2014"  # the Answer cell until the user answers
 ASK_AGAIN = re.compile(r"ask again (\d{4}-\d\d-\d\d \d\d:\d\d)(?: \(every ([\d.]+) h\))?")
 # What the outgoing guide sends each MANAGED worker, word for word: reports never stop going to the socket.
 GUIDE_CHANGE = "Guide changing. Keep sending to this socket; the old guide forwards until the new one introduces itself."
+HELD_GB = 1.0  # the title shows what closed sessions still hold above this many GB (SESSION_GUIDE_HELD_GB)
 HANDOFF_SECTION = "## Handoff"
 HANDOFF_TABLE = ["| Session [id6] | Kind | What is open | Written |\n", "|---|---|---|---|\n"]
 
@@ -352,6 +363,17 @@ def away_module():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import guide_away
         return guide_away
+    except Exception:
+        return None
+
+
+def machine_module():
+    """guide_machine (memory, process trees, closed sessions that still hold them), next to this script; None when it
+    can't be loaded."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import guide_machine
+        return guide_machine
     except Exception:
         return None
 
@@ -723,6 +745,16 @@ def sweep_context(found, minutes):
     return out
 
 
+def health_context():
+    """The machine's health line (and, when red, the PushNotification order) for a guide's prompt; "" when the machine
+    is green or unreadable. Reads the 60-second cache, so the hook stays fast."""
+    try:
+        machine = machine_module()
+        return machine.health_context(config_dir(), machine.snapshot(config_dir(), live_sessions()))
+    except Exception:
+        return ""
+
+
 def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
     """What a guide should hear on this prompt: the sessions it hasn't asked about, the ones whose rows are DONE but
     are still marked, and the closed ones a running process keeps at their old title. None when there are none.
@@ -744,6 +776,9 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
     working = working_workers(ledger, session_id)
     parts.append(workers_sentence(ledger, working, away_now))
     workers_at = len(parts) - 1  # it gains the needs-input part once the audit has settled the due reminders
+    health = health_context()
+    if health:
+        parts.append(health)
     streams = streams_context(ledger)  # small local files
     if streams:
         parts.append(streams)
@@ -758,8 +793,9 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
             ledger, needs_rows(ledger, settling=settling), prompt, count=event == "UserPromptSubmit"))
     if held:
         parts.append("session-guide sweep: %d closed session(s) still have a running process, so their titles stay "
-                     "orange until a prompt reaches them. SendMessage each the CLOSE message: %s"
-                     % (len(held), ", ".join(s[:8] for s in held)))
+                     "orange until a prompt reaches them. SendMessage each the CLOSE message: %s. Then, in the same "
+                     "turn, stop each one, in a Bash call of its own: %s"
+                     % (len(held), ", ".join(s[:8] for s in held), " && ".join("claude stop " + s[:8] for s in held)))
     parts.extend(sweep_context(found, new_session_minutes()))
     finished = in_time(finished_context, ledger, session_id, late=late, name="finished")
     if finished:
@@ -1006,8 +1042,20 @@ def title_for(session_id, current=""):
     if found is None:
         return None
     found = dict(found, slug=os.path.basename(os.path.dirname(os.path.abspath(ledger))),
-                 host=socket.gethostname().split(".")[0])
+                 host=socket.gethostname().split(".")[0], **held_fields())
     return away_title((os.environ.get("SESSION_GUIDE_TITLE") or TITLE).format(**found), ledger)
+
+
+def held_fields():
+    """{held_gb, held_note} for the title: what closed sessions still hold, from the hook's 60-second cache."""
+    none = dict(held_gb="0.0", held_note="")
+    try:
+        machine = machine_module()
+        total = sum(i[2] for i in machine.held_of(machine.snapshot(config_dir(), live_sessions()))) / 1024.0
+        return dict(held_gb="%.1f" % total,
+                    held_note=" \u00b7 \U0001f9e0 %.1f GB held" % total if total > env_number("SESSION_GUIDE_HELD_GB", HELD_GB) else "")
+    except Exception:
+        return none
 
 
 def away_title(title, ledger):
@@ -1434,6 +1482,8 @@ def cmd_settle(args):
           + (", %d likely done" % len(covered) if covered else "")
           + (", %d result(s) unanswered" % len(results["due"]) if results["due"] else ""))
     print_next_reminder(ledger, found, results)
+    for line in held_lines():
+        print(line)
     if audit:  # a wake with nothing due still has this to work on
         print("Audit: %s\n%s" % audit[:2])
         if not found["due"] and not found["unsettled"] and not results["due"]:
@@ -1901,8 +1951,13 @@ def cmd_sweep(args):
         print("New: %d" % len(found))
     for sid in closable(os.path.expanduser(ledger)):
         print("Closable: [%s] has only DONE rows but is still marked; run `done %s`" % (sid[:8], sid))
-    for sid in settle_closed():
-        print("Held: [%s] is closed but a process still holds it; SendMessage it the CLOSE message" % sid[:8])
+    settle_closed()  # renames the ones whose process has ended
+    items = held_now()
+    for sid, _pid, mb in items:
+        print("Held: [%s] is closed but a process still holds it (%s): stop it with claude stop %s"
+              % (sid[:8], machine_module().mb_text(mb), sid[:8]))
+    for line in held_lines(items):
+        print(line)
     return 0
 
 
@@ -1974,6 +2029,8 @@ def cmd_reconcile(args):
     for flag in flags:
         print(module.describe(flag, "python3 " + os.path.abspath(__file__)))
     print("%d to reconcile" % len(flags) if flags else "Nothing to reconcile: every open row matches its session.")
+    for line in held_lines():
+        print(line)
     return 0
 
 
@@ -2012,6 +2069,8 @@ def cmd_launch(args):
         extra = extra[1:]
     if not extra:
         raise SystemExit("pass the claude arguments after --, for example: launch -- --model sonnet \"<brief>\"")
+    if not launch_check(args.force):
+        return 1
     ledger = launch_ledger(args)
     before = resolve_session(args.successor_of) if args.successor_of else None
     stream = launch_stream(args, ledger, before)  # first: a wrong key starts nothing
@@ -2064,6 +2123,29 @@ def cmd_launch(args):
         print("Now send your guide: HANDED OFF: successor '%s' [%s] started (%s/%s)"
               % (note["name"], sid[:8], note["model"] or "default", note["effort"] or "default"))
     return 0
+
+
+def launch_check(force):
+    """True when a launch may go on. Red memory (free under 15%, swap over 90%) refuses unless `force`; yellow (free
+    under 30%) warns. Both say which closed sessions to stop first. Memory that can't be read: no check."""
+    machine = machine_module()
+    try:
+        mem = machine.memory_state()
+        lvl = machine.level(mem, **machine.thresholds(config_dir()))
+    except Exception:
+        return True
+    if lvl == "green":
+        return True
+    items = held_now()
+    how = ("%s%% of memory is free" % ("%d" % round(mem["free_pct"]) if mem.get("free_pct") is not None else "?")
+           + (", swap %d%% used" % round(mem["swap_pct"]) if mem.get("swap_pct") is not None else ""))
+    stop = ("Stop the closed sessions that still hold memory first (one Bash call of its own, largest first): %s"
+            % machine.stop_line(items)) if items else "No closed session holds memory: wait for a heavy job to end."
+    if lvl == "red" and not force:
+        print("Not launching: %s. %s\nOr pass --force to start anyway." % (how, stop))
+        return False
+    print("%s: %s. %s" % ("Warning" if lvl == "yellow" else "Launching anyway (--force)", how, stop))
+    return True
 
 
 def flag_value(args, *names):
@@ -2257,7 +2339,12 @@ def close_rows(ledger, session_id):
 
 def live_session_ids():
     """The session ids a running Claude process holds (~/.claude/sessions/<pid>.json with a live pid)."""
-    found = set()
+    return set(live_sessions())
+
+
+def live_sessions():
+    """{session id: pid} for every session a running Claude process holds (~/.claude/sessions/<pid>.json, live pid)."""
+    found = {}
     for path in glob.glob(os.path.join(config_dir(), "sessions", "*.json")):
         try:
             with open(path) as f:
@@ -2271,8 +2358,28 @@ def live_session_ids():
             pass  # the process exists, it is just not ours
         except OSError:
             continue
-        found.add(sid)
+        found[sid] = pid
     return found
+
+
+def held_now(fresh=True):
+    """[(session id, pid, tree MB)] of closed sessions a live process still holds, largest first; [] when unreadable."""
+    try:
+        machine = machine_module()
+        if fresh:  # the CLI commands read the machine as it is now and write nothing
+            return machine.held(config_dir(), live_sessions())
+        return machine.held_of(machine.snapshot(config_dir(), live_sessions()))
+    except Exception:
+        return []
+
+
+def held_lines(items=None):
+    """The `Held: N closed sessions, X GB` summary and the one `claude stop a && claude stop b` line; [] when none."""
+    items = held_now() if items is None else items
+    if not items:
+        return []
+    machine = machine_module()
+    return [machine.summary(items), "Stop them now (one Bash call of its own): " + machine.stop_line(items)]
 
 
 def session_alive(session_id):
@@ -2341,14 +2448,17 @@ def cmd_done(args):
         shut = closable(require_ledger())
         for sid in shut:
             print("Closing [%s]" % sid[:8])
-            close_session(sid)
+            close_session(sid, stop_note=False)
         if not shut:
             print("Nothing closable: no marked session has only DONE rows.")
+        items = held_now()
+        if items:
+            print("Stop them now (one Bash call of its own): " + machine_module().stop_line(items))
         return 0
     return close_session(resolve_session(args.session))
 
 
-def close_session(sid):
+def close_session(sid, stop_note=True):
     content = marker_content(sid)
     if content is not None and content not in WORKER_MARKERS + (DONE,):
         raise SystemExit("%s is a %sguide; retire it instead" % (sid[:8], "retired " * (content == RETIRED)))
@@ -2356,6 +2466,8 @@ def close_session(sid):
     print("%s is closed; %r goes before its title" % (sid[:8], done_prefix()))
     note = retitle_stopped_job(sid)
     print(note or "its title changes on its next prompt")
+    if stop_note and sid in live_sessions():
+        print("Stop it now (one Bash call of its own): claude stop %s" % sid[:8])
     ledger = guide_ledger()
     if ledger is None:
         print("no single guide ledger found: set its row's Level to DONE yourself")
@@ -2449,6 +2561,7 @@ def main(argv=None):
     launch.add_argument("--ledger", metavar="PATH", help="the guide's ledger, for a launch run by a session that is not "
                                                          "the guide (--stream, --successor-of)")
     launch.add_argument("--allow-ask", action="store_true", help="a session the user will drive: keep AskUserQuestion")
+    launch.add_argument("--force", action="store_true", help="start even when the machine is low on memory (red)")
     launch.add_argument("--lean", action="store_true",
                         help="also deny Artifact, Workflow, SendFeedback and ReportFindings")
     launch.add_argument("claude_args", nargs=argparse.REMAINDER, help="-- then the claude arguments")

@@ -45,6 +45,7 @@ the guide "LEAVE: <title> [id8]", and from then on ask the user directly again.
   - read CI state (PR checks, workflow runs, deploy jobs);
   - SendMessage workers, and relay the user's approvals;
   - start fresh worker sessions;
+  - stop sessions it closed (`claude stop`, §6);
   - write the ledger.
 
   Browser checks, test batteries on shared environments, and database and log checks belong to a worker or to the
@@ -369,7 +370,9 @@ Guide context: <N>k (hand off at 120k)
   Artifact, Workflow, SendFeedback and ReportFindings. Where the repo has a `.mcp.json`, add `--strict-mcp-config
   --mcp-config <repo>/.mcp.json` to the claude args. A launch by a session that is not the guide needs `--ledger
   <path>`. `launch` warns when the prompt names no `uds:` socket or the folder is not trusted: fix it before relying
-  on the worker. Pick the model and effort from
+  on the worker. `launch` also reads the machine's memory first: under 15% free or swap over 90% it refuses (exit 1)
+  and names the closed sessions to `claude stop`; under 30% free it warns and goes on. `--force` starts anyway; use it
+  only after the user said so. Pick the model and effort from
   `references/model-choice.md` for the task it does first: money and business-rule fixes, release gates and design
   reviews get the top model at high effort; mechanical edits, CI reads, read-only checks and status reports get
   `sonnet` at low. Record its title, id and pick (`sonnet/low`) in the ledger as MANAGED.
@@ -400,14 +403,16 @@ Guide context: <N>k (hand off at 120k)
      session it now reads "✅ " in place of "🟧🟧 (g) " at once; a running one changes when step 2's message reaches
      it, or at your next prompt after its process ends. The hook never gives it a guided, watched or guide title
      again. A sweep line "Closable: ..." means a row is DONE but the session is still orange: run `done` on it. A line
-     "Held: ..." means it is closed but a process holds it: do step 2. A job state of done alone is not a reason to
-     close.
+     "Held: ..." means it is closed but a process still holds its memory: stop it (step 3). A job state of done alone
+     is not a reason to close.
   2. SendMessage it: "CLOSE: you are done; cancel your wakeups, use no tools, and reply with exactly: <one line on
      what you finished> / result: <title> closed".
-  3. Check that its state now shows done (`claude-top --once`, STATE column). If it doesn't (it is blocked on a
-     question, a permission prompt or a cost guard, so the message can't reach its Claude), list
-     `! claude stop <session id>` under **Needs you now**.
-     Stop sessions with one Bash call per session holding only `claude stop <id8>` (or `claude stop a && claude stop b`);
+  3. In the same turn, stop it: the line `done` printed ("Stop it now: claude stop <id8>"; `done --closable` prints one
+     `claude stop a && claude stop b` for all of them) in a Bash call of its own. CLOSE only changes the title; a
+     closed session's process keeps its memory until it is stopped (43 closed sessions held ~13 GB). Then check that
+     its state shows done (`claude-top --once`, STATE column). If it doesn't (a permission prompt or a cost guard
+     blocked it), list `! claude stop <session id>` under **Needs you now**.
+     Stop sessions with one Bash call holding only `claude stop <id8>` (or `claude stop a && claude stop b`);
      never inside a loop, heredoc or next to ledger edits: the allow rule then doesn't match and auto mode blocks it.
   4. `done` also sets that session's Sessions row Level to DONE when it finds the guide's ledger (it says so when it
      can't: then set it yourself). The title's counts skip closed sessions and count a session once, at its topmost row.
@@ -424,6 +429,13 @@ Guide context: <N>k (hand off at 120k)
   line (§4, Bookkeeping answers itself); the younger ones are named in text, nothing asked. With the minutes at 0,
   peek it, put it in this turn's interview ("'X' [id6] is building the billing fix: manage it?") and keep asking until
   the user picks a level. When it moves to Manage or Watch, check its model and effort as on a takeover (§2, step 4).
+- **Machine health, on every prompt**: when the machine is yellow or red the hook gives you one line
+  (`machine: 🟡 22% free · swap 75% · 9 live sessions · 4.1 GB held · heavy: pytest (pid 123, 2.3 GB, 14m)`; 🔴 when
+  red). Put it in the status reply (§5). On red the hook also orders one PushNotification, at most every 30 minutes:
+  send it as written. The "Held: N closed sessions, X GB" line (sweep, settle, reconcile, your title's 🧠) means stop
+  them: `claude stop a && claude stop b`, in a Bash call of its own (§6). Orphans: on a quiet wake, when `session-sweep`
+  is on PATH, run `session-sweep orphans` and ask the user, one question per orphan, kill or keep. Never kill one
+  without their word.
 - **Finished on their own, on every prompt**: a prompt the user fired and forgot is the session nobody follows up.
   Every session that ended in the last 24 h (`SESSION_GUIDE_FINISHED_HOURS`) with no row or an ACTIVE row, also one
   that ended before the sweep saw it, gets one look at its final message: its result line, a question left open, and

@@ -61,10 +61,13 @@ class Case(unittest.TestCase):
             self.put(os.path.join(self.cfg, "session-guide", "guides", sid), level + "\n")
         for sid in (GUIDE, LEAD, SPIKE, OWN):
             self.transcript(sid)
-        patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.cfg, "SESSION_GUIDE_GH": "0"})
+        patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.cfg, "SESSION_GUIDE_GH": "0",
+                                                "SESSION_GUIDE_MEMORY": '{"free_pct": 60, "swap_pct": 10}',
+                                                "SESSION_GUIDE_PS_FILE": os.devnull})
         patch.start()
         self.addCleanup(patch.stop)
-        for name in [n for n in os.environ if n.startswith("SESSION_GUIDE_") and n != "SESSION_GUIDE_GH"] + [
+        for name in [n for n in os.environ if n.startswith("SESSION_GUIDE_") and n not in (
+                "SESSION_GUIDE_GH", "SESSION_GUIDE_MEMORY", "SESSION_GUIDE_PS_FILE")] + [
                 "CLAUDE_CODE_SESSION_ID"]:
             os.environ.pop(name, None)
 

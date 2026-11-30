@@ -66,7 +66,8 @@ class ReconcileBase(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "SESSION_GUIDE_GRACE_MINUTES",
                                                                  "SESSION_GUIDE_CLAUDE")}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_AUDIT_HOURS="0", SESSION_GUIDE_FOLLOWUP_HOURS="0",
-                   SESSION_GUIDE_GH="0", PYTHONDONTWRITEBYTECODE="1")  # macOS python caches bytecode under HOME
+                   SESSION_GUIDE_GH="0", PYTHONDONTWRITEBYTECODE="1",
+                   SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull)  # macOS python caches bytecode under HOME
         self.env = mock.patch.dict(os.environ, env, clear=True)
         self.env.start()
 

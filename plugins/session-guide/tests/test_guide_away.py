@@ -65,7 +65,8 @@ class Case(unittest.TestCase):
 
     def run_script(self, *args, stdin="", **extra_env):
         env = {k: v for k, v in os.environ.items() if not k.startswith("SESSION_GUIDE_")}
-        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0", SESSION_GUIDE_FINISHED_HOURS="0")
+        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0", SESSION_GUIDE_FINISHED_HOURS="0",
+                   SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull)
         env.pop("CLAUDE_CODE_SESSION_ID", None)
         env.update(extra_env)
         return subprocess.run([sys.executable, SCRIPT] + list(args), input=stdin, capture_output=True, text=True,
