@@ -15,8 +15,11 @@ Run `sweep schedule status`. If it says `installed` or `declined`, go on: don't 
 would only re-check, and a permission check may read it as installing a job.
 
 Only when it says `never`, run `sweep schedule ensure`. It installs a job (launchd on macOS, a
-systemd user timer or cron on Linux) that runs `run --apply --spawn-interview` every 12 hours
-(`interval_minutes` in config.json), and prints a line saying so. Tell the user that line in your
+systemd user timer or cron on Linux) that wakes every 30 minutes (`stop_interval_minutes`) to stop
+closed sessions and runs `run --apply --spawn-interview` every 12 hours (`interval_minutes`), and
+prints a line saying so. An older installed job is upgraded by `ensure` (and by `status`), which
+prints `upgraded the scheduled job: …`; run `sweep schedule ensure` once if `status` shows an
+older install. Tell the user that line in your
 reply, including how to remove it (`sweep schedule uninstall`). If a permission check denies it,
 give the user the command to type as `! <the same command>`, and carry on with Step 1.
 
@@ -38,6 +41,19 @@ give the user the command to type as `! <the same command>`, and carry on with S
    Without the scheduled job, run `sweep run --apply` and report what closed and anything `claude rm`
    refused. If a permission check denies it, don't retry it or look for another way around. Tell the
    user to type `! <the same command>`.
+
+## Held memory and orphans
+
+`sweep scan` ends with `Held: N closed sessions, X GB` when sessions named "✅ …" or "(retired)" still
+hold processes. The job stops them every 30 minutes (`stop-held`: idle at least `held_grace_minutes`,
+10; it only runs `claude stop`, never `claude rm`). To do it now, run `sweep stop-held` (dry run) and
+then `sweep stop-held --apply`, which takes the run lock and may be blocked by a permission check; if
+so give the user `! sweep stop-held --apply`.
+
+When `scan` shows `Orphans: …`, run `sweep orphans`: heavy runner processes with no Claude session
+above them, inside a session's folder. **Never kill one on your own.** Ask the user, for each
+(pid, age, MB, command, folder), kill or keep, and run `kill <pid>` only for the ones they say kill,
+one per Bash call.
 
 ## Interview mode (started by the scheduled job)
 
@@ -71,6 +87,8 @@ answer for unless they said `close all`.
   live process, or `claude rm` refused (for example unpushed worktree commits). Each has a
   suggestion: close if idle 7+ days, stopped/failed, or its last message pointed to a fresh
   session; otherwise keep.
+- **Stopped, not closed**: a "✅" or "(retired)" session that still has a process and has been idle 10+ minutes
+  gets `claude stop` every 30 minutes. It stays in the view until the CLOSE rules above remove it.
 - **KEEP**: working or running background tasks, active in the last 2h, interactive terminal
   sessions, the session running this skill, or the user said keep (until it shows new activity).
 

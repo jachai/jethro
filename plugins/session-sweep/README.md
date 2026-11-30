@@ -5,7 +5,7 @@ Keep the `claude agents` view down to the Claude Code sessions that still matter
 [![test](https://github.com/jachai/jethro/actions/workflows/test.yml/badge.svg)](https://github.com/jachai/jethro/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/jachai/jethro/blob/main/LICENSE)
 
-If you work in long chains of sessions (each one writes a handoff, a fresh session picks it up), the old ones pile up as "needs input", "ready for review" or "completed". session-sweep runs every 12 hours, closes what's clearly done, and starts one short interview session when something needs your call.
+If you work in long chains of sessions (each one writes a handoff, a fresh session picks it up), the old ones pile up as "needs input", "ready for review" or "completed". session-sweep closes what's clearly done every 12 hours, stops the processes of sessions you have closed or retired every 30 minutes, and starts one short interview session when something needs your call.
 
 ```
 $ session-sweep scan --all
@@ -50,7 +50,7 @@ You need Claude Code with background sessions (`claude agents`) and Python 3.9+ 
 
 Ask Claude to "close stale sessions" or "clean up the agents view", or run the skill directly: `/session-sweep:close-stale-sessions` (plugin) or `/close-stale-sessions` (plain skill). Claude shows what it will close, asks you about the unclear ones, and closes them.
 
-**The first run installs a job that runs every 12 hours** and tells you it did. The job runs launchd on macOS, and a systemd user timer (or cron, if there's no systemd) on Linux. Each run it:
+**The first run installs a job that wakes every 30 minutes** and tells you it did. The job runs launchd on macOS, and a systemd user timer (or cron, if there's no systemd) on Linux. Every 30 minutes it stops the processes of closed and retired sessions (below). Every 12 hours it also:
 
 1. closes every CLOSE row;
 2. if there are ASK rows it hasn't asked you about yet, starts one background session named **session-sweep interview (N to review)**. It shows up in `claude agents` as needing your input. Attach to it and answer with something like `close all suggested`, `close 1 3`, `keep 2` or `later`. Your answers are remembered.
@@ -66,6 +66,8 @@ session-sweep decide close ID...    # answer ASK rows yourself
 session-sweep decide keep ID...
 session-sweep restore ID            # undo: bring back a closed session's transcript and print the resume command
 session-sweep status                # job state, last run, current counts
+session-sweep stop-held [--apply]  # stop the processes of closed (✅) and retired sessions (dry run without --apply)
+session-sweep orphans               # heavy processes with no Claude session above them (kills nothing)
 session-sweep schedule install|uninstall|status
 ```
 
@@ -97,6 +99,14 @@ Everything else that's idle: waiting on your input, stopped, failed, completed b
 - **→close** if it's been idle 7+ days, it's stopped or failed, or its last message pointed you to a fresh session ("start a new session with the resume prompt…");
 - **→keep** otherwise.
 
+## Closed sessions that still hold memory
+
+A session whose name starts with "✅" (closed by a guide) or contains "(retired)" is finished, but its Claude process and everything it started can stay resident for days. `scan` shows each session's resident MB (the process plus its children) and ends with `Held: 12 closed sessions, 4.1 GB`.
+
+**The 30-minute stop pass** (`stop-held`, run by the job as `tick`) runs `claude stop <id>` for each live background session that is named like that, still has a process, is not the session running the command and has been idle at least `held_grace_minutes` (10). It only stops: the conversation stays, `claude attach <id>` undoes it, and it never runs `claude rm`. Removing stays with the 12-hour sweep and its own rules. `tick` runs the full sweep only when the last one is older than `interval_minutes`.
+
+**Orphans.** `session-sweep orphans` lists heavy runner processes (python, pytest, node, npm, pnpm, yarn, npx, make, docker, podman, java, ruby, go, cargo, uv, shell scripts) of at least `orphan_min_mb` that have no Claude process above them but work inside a session's folder (its `cwd` or worktree). It shows the top of each process tree with the tree's MB. The script never kills anything: the skill asks you kill or keep for each one, and kills only on your word.
+
 ## Closing is reversible
 
 Before `claude rm <id>`, session-sweep copies the session's `state.json` and `timeline.jsonl` to `~/.claude/session-sweep/archive/<id>/` copies the job's `tmp/` folder to `archive/<id>/tmp/` (files over 50 MB and symlinks are skipped and listed in `manifest.json`), and adds a hard link to its transcript (no extra disk space, and the transcript survives even if `rm` deletes the original). `session-sweep restore <id>` puts the transcript back and prints `cd <folder> && claude --resume <session id>`. Archives are kept for 30 days.
@@ -114,12 +124,15 @@ Before `claude rm <id>`, session-sweep copies the session's `state.json` and `ti
   "abandoned_days": 7,
   "archive_days": 30,
   "interval_minutes": 720,
+  "stop_interval_minutes": 30,
+  "held_grace_minutes": 10,
+  "orphan_min_mb": 300,
   "interview": true,
   "interview_model": "sonnet"
 }
 ```
 
-`interval_minutes` is how often the job runs (720 = every 12 hours; 60 for hourly). Change it and then run `session-sweep schedule install` to apply it. `CLAUDE_CONFIG_DIR` is respected everywhere. The job's log is `~/.claude/session-sweep/job.log`, and every close, refusal and answer is recorded in `log.jsonl`.
+`interval_minutes` is how often the full sweep runs (720 = every 12 hours). `stop_interval_minutes` is how often the job wakes to stop closed sessions (30; 0 turns that off and the job goes back to running the full sweep every `interval_minutes`). `held_grace_minutes` is how long a closed session must be idle before it is stopped, and `orphan_min_mb` is the smallest process `orphans` lists. Change the two intervals and then run `session-sweep schedule install` to apply them. Updating the plugin upgrades an installed job on the next `schedule ensure` or `status` (a job you uninstalled stays off). `CLAUDE_CONFIG_DIR` is respected everywhere. The job's log is `~/.claude/session-sweep/job.log`, and every close, refusal and answer is recorded in `log.jsonl`.
 
 ## Notes
 

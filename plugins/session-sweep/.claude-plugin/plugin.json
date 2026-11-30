@@ -1,7 +1,7 @@
 {
   "name": "session-sweep",
-  "version": "0.1.4",
-  "description": "Close the Claude Code background sessions you no longer need: ones that handed off to a newer session, finished ones, and (after asking you) abandoned ones. Runs on demand and every 12 hours.",
+  "version": "0.1.5",
+  "description": "Close the Claude Code background sessions you no longer need: ones that handed off to a newer session, finished ones, and (after asking you) abandoned ones. Also stops the processes of closed and retired sessions every 30 minutes, lists heavy orphaned processes, and runs a full sweep every 12 hours.",
   "author": {
     "name": "Jonathan Achai",
     "url": "https://github.com/jachai"
