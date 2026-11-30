@@ -1891,8 +1891,8 @@ def clause_hits(text, date, source):
 def ledger_lines(ledger):
     """The ledger's lines, then those of the `ledger-archive-<date>.md` files `guide_title archive` moved out of it (a
     `### Section` heading there stands for the ledger's `## Section`, and the archive's own headings are left out)."""
-    for line in open(ledger, errors="replace"):
-        yield line
+    with open(ledger, errors="replace") as f:
+        yield from f
     for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(ledger)), "ledger-archive-*.md"))):
         try:
             with open(path, errors="replace") as f:

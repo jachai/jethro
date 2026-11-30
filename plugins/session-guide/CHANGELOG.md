@@ -22,8 +22,11 @@ All notable changes to this project are documented here. The format is based on
   A branch's state is its newest PR's (a reused branch whose older PR merged is not landed while the newer one is open),
   an open PR beats a merged one the deliverable also names, a PR closed unmerged counts as not landed unless something
   merged, a PR link is covered by an open row naming its number, `--landed "<evidence>"` is kept in the verdict as
-  `[landed: ...]` so the audit stops asking, and a lookup that was answered from gh's cache does not use up the audit's
-  six asks.
+  `[landed: ...]` so the audit stops asking, and a lookup answered from gh's cache does not use up the audit's six asks.
+  Full audits run hours apart (gh's 10-minute cache is gone by then), so the audit remembers which deliverables gh
+  said merged (a merge is final), asks the not-yet-flagged ones first and keeps a flagged row it had no ask left for.
+  Known limit: a text naming one merged PR and another closed without merge counts as landed (a closed PR is usually
+  replaced by the merged one).
 - `NOT_DONE` also matches "no PR", "nothing merged", "no merge" and "local only", so "pushed, no PR, nothing merged" no
   longer counts as a clean end of a session.
 - SKILL.md §4 Open items: every "don't touch it" / "does not take it" in a brief and every "found, not fixed" line in a

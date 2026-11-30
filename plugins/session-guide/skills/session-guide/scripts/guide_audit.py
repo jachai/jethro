@@ -1006,11 +1006,16 @@ def open_covers(ledger, tables, now):
     return [i["text"].lower() for i in open_items(tables, now)] + [w["what"].lower() for w in gt.waiting_rows(ledger).values()]
 
 
-def unlanded(ledger, tables, now, days=UNLANDED_DAYS):
+def unlanded(ledger, tables, now, days=UNLANDED_DAYS, memo=None):
     """Rows for deliverables the user was satisfied with (a Results row answered satisfied, a DONE session) that are
     not where the user will use them: gh says their PR is open, their branch has no PR, or the words say draft / local /
     no PR and gh can't tell. A deliverable an open row names is covered: it has an owner. Needs gh for PRs and
-    branches; None of it is cached here (guide_gh caches each answer)."""
+    branches; guide_gh caches each answer for 10 minutes, and full audits run hours apart, so `memo` carries what the
+    last full audit learned: {"landed": the candidate keys gh said landed (a merge is final: not asked again), "prev":
+    {key: row} of the rows it flagged}. Candidates not flagged before are asked first, so a few open PRs can't keep the
+    others from ever being asked, and a flagged one the budget didn't reach keeps its previous row."""
+    memo = {} if memo is None else memo
+    landed_keys, prev = set(memo.get("landed") or ()), memo.get("prev") or {}
     budget, found, cands = [UNLANDED_LOOKUPS], [], []
     for row in gt.results_rows(ledger).values():
         if not re.match(r"\W*satisfied\b", row["answer"], re.I) or LANDED_NOTE.search(row["answer"]):
@@ -1030,15 +1035,26 @@ def unlanded(ledger, tables, now, days=UNLANDED_DAYS):
         if result and LANDING_WORDS.search(result):
             cands.append(("session", session_name(cell), result, at, {rid[:6]}))
     covers = open_covers(ledger, tables, now)
-    for kind, name, text, at, ids in cands:
+    keyed = [(item_key("unlanded " + c[0] + c[1]), c) for c in cands]
+    keyed.sort(key=lambda kc: kc[0] in prev)  # stable: the not-yet-flagged first
+    memo["landed"] = set()
+    for key, (kind, name, text, at, ids) in keyed:
+        mkey = item_key("landed " + kind + name + text)  # a changed deliverable is asked again
+        if mkey in landed_keys:
+            memo["landed"].add(mkey)
+            continue
         ids = set(ids) | {"#%d" % n for n in pr_numbers(text)} | set(branches_in(text))
         ids = {i.lower() if not i.startswith("#") else i for i in ids}
         if unlanded_covered(ids, covers):
             continue
         landed, why = landing(ledger, text, budget)
+        if landed:
+            memo["landed"].add(mkey)
+        if landed is None and key in prev:  # not reached this time: it stays flagged until gh says otherwise
+            found.append(dict(prev[key], age=max(0.0, now - at), state="unlanded"))
         if landed is not False:
             continue
-        found.append(dict(key=item_key("unlanded " + kind + name), kind="unlanded", tier="unlanded", state="unlanded",
+        found.append(dict(key=key, kind="unlanded", tier="unlanded", state="unlanded",
                           age=max(0.0, now - at), at=at, ids=sorted(ids), label=name[:40], why=why,
                           what="satisfied, not landed: '%s' (%s)" % (name[:60], why),
                           next="write the Open item 'land %s: <next step>' with an owner and `closes:` (or `set <key> done` "
@@ -1111,10 +1127,12 @@ def audit(ledger, days=DAYS, full=True, queues=(), now=None):
     waits, notes = long_waits(waiting, now, index, marks)
     other = unverified(ledger, tables, min(days, gt.FOLLOWUP_DAYS), full, now) + waits
     other += decisions(lines, tables, now)
-    clean = None
+    clean, landed_keys = None, None
     if full:
         sessions, clean = session_rows(ledger, tables, days, now)
-        lands = unlanded(ledger, tables, now)
+        memo = dict(landed=state.get("landed"), prev={r["key"]: r for r in state.get("unlanded") or [] if r.get("key")})
+        lands = unlanded(ledger, tables, now, memo=memo)
+        landed_keys = sorted(memo["landed"])
     else:  # the last full audit's session rows still stand, and so do its unlanded ones that no open row covers yet
         sessions = [dict(r, age=now - r["ended"]) for r in state.get("sessions") or [] if r.get("ended")]
         covers = open_covers(ledger, tables, now)
@@ -1136,7 +1154,7 @@ def audit(ledger, days=DAYS, full=True, queues=(), now=None):
     ages = [r["age"] for r in work if r["age"] is not None]
     nag = [r for r in work if r["age"] is None or r["age"] > idle_hours() * 3600]
     count = lambda kind: sum(r["kind"] == kind and r["state"] != "check" for r in rows)  # noqa: E731
-    found = dict(rows=rows, hidden=hidden, nag=nag, clean=clean, at=now, full=full, days=days, reminders=notes,
+    found = dict(rows=rows, hidden=hidden, nag=nag, clean=clean, landed=landed_keys, at=now, full=full, days=days, reminders=notes,
                  future=future_lines(lines, now),
                  counts=dict(idle=len(work), oldest=max(ages) if ages else None, nag=len(nag),
                              check=sum(r["state"] == "check" for r in rows),
@@ -1418,6 +1436,7 @@ def run(ledger, days=DAYS, full=True, queues=()):
         state["full_at"] = found["at"]
         state["sessions"] = [dict(r, names=None) for r in found["rows"] + found["hidden"] if r["kind"] == "session"]
         state["unlanded"] = [r for r in found["rows"] + found["hidden"] if r["kind"] == "unlanded"]
+        state["landed"] = found["landed"]
     late = {r["key"] for r in found["nag"]}
     state["quick"] = dict(at=found["at"], counts=found["counts"], queues=list(queues) or (state.get("quick") or {}).get("queues") or [],
                           nag=["%s %s: %s -> %s" % (r["key"], span(r["age"]), cell(r["what"], 130), (r.get("next") or "ask")

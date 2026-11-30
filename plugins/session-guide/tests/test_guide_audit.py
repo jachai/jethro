@@ -589,6 +589,27 @@ class UnlandedTest(AuditCase):
         with mock.patch.object(ga, "UNLANDED_LOOKUPS", 1):
             self.assertEqual(len(self.unlanded(self.audit(full=True))), 7)
 
+    def test_full_audits_hours_apart_still_reach_every_deliverable(self):
+        """gh's cache is gone between full audits: what landed is remembered, so the open seventh is reached."""
+        for n in range(70, 76):
+            self.gh[n] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
+        self.gh[76] = {"state": "OPEN", "mergedAt": None}
+        self.results(*[self.satisfied("page %d" % n, "PR #%d" % n, days_ago=0) for n in range(70, 77)])
+        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 3):
+            counts = [ga.run(self.ledger)["counts"]["unlanded"] for _ in range(3)]
+        self.assertEqual(counts, [0, 0, 1])
+        self.gh_calls.clear()
+        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 3):
+            self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
+        self.assertEqual(self.gh_calls, [(76, "acme/widgets")])  # only the open one is asked again
+
+    def test_a_flagged_row_the_lookups_did_not_reach_stays_flagged(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
+        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 0):
+            self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
+
     def test_a_verdict_recorded_as_landed_is_not_flagged(self):
         self.results(self.satisfied("tree page", "http://localhost:3000/lots", answer="satisfied [landed: PR #70 merged]"))
         self.assertEqual(self.unlanded(self.audit(full=True)), [])
