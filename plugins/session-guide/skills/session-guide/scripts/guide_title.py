@@ -1777,6 +1777,8 @@ def cmd_result_answer(args):
                 "`result` asks again", "drop": "dropped"}[answer]
         if answer == "satisfied":
             said = landing_note(ledger, row, note, args)
+            if getattr(args, "landed", None):
+                text += " [landed: %s]" % " ".join(args.landed.split())  # the audit's `unlanded` check reads this
     write_result(ledger, key, [row["deliverable"], row["link"], row["delivered"], asked, text])
     print("%s: %s; %s" % (row["deliverable"], text, said))
     return 0
@@ -1886,12 +1888,29 @@ def clause_hits(text, date, source):
     return hits
 
 
-def ledger_hits(ledger, since, now):
-    """Deployment hits in the ledger's lines dated since `since`, Verifications left out. A bullet with no date of its
-    own takes the last date above it in its section (a heading's date counts); a table row only its own. Undated lines
-    don't count: there's no telling how old they are."""
-    hits, carried, skip = [], None, False
+def ledger_lines(ledger):
+    """The ledger's lines, then those of the `ledger-archive-<date>.md` files `guide_title archive` moved out of it (a
+    `### Section` heading there stands for the ledger's `## Section`, and the archive's own headings are left out)."""
     for line in open(ledger, errors="replace"):
+        yield line
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(ledger)), "ledger-archive-*.md"))):
+        try:
+            with open(path, errors="replace") as f:
+                for line in f:
+                    if line.startswith("### "):
+                        yield line[1:]
+                    elif not line.startswith("#"):
+                        yield line
+        except OSError:
+            continue
+
+
+def ledger_hits(ledger, since, now):
+    """Deployment hits in the ledger's lines dated since `since` (archived lines too), Verifications left out. A bullet
+    with no date of its own takes the last date above it in its section (a heading's date counts); a table row only its
+    own. Undated lines don't count: there's no telling how old they are."""
+    hits, carried, skip = [], None, False
+    for line in ledger_lines(ledger):
         if line.startswith("## "):
             skip, carried = line.startswith(VERIFY_SECTION), line_date(line, now)
             continue

@@ -55,7 +55,7 @@ def row_age(kind, cells, now):
         body = cells[1:] if date_cell else cells
         if len(body) < 2 or body[0] in ("Item", ""):
             return False, None
-        closed = bool(a.STRUCK.match(body[0]) or any(a.FINISHED.match(c) for c in body[1:]))
+        closed = bool(a.STRUCK.match(body[0]) or body[0].startswith("~~") or any(a.FINISHED.match(c) for c in body[1:]))
         if age is None:
             bare = [a.CHECKED.sub("", c) for c in body]
             age = a.age_of(bare[-1] if len(body) > 2 else "", now)

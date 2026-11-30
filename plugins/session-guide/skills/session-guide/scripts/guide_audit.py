@@ -152,6 +152,7 @@ NOT_DONE = re.compile(r"\b(?:blocked|waiting|waits|needs?|pending|partial|push r
 # localhost page. The audit's `unlanded` check looks for these in Results rows and in DONE sessions' results.
 LANDING_WORDS = gt.LANDING_WORDS
 UNLANDED_DAYS = 14  # Results rows satisfied, and DONE sessions ended, this recently are checked
+LANDED_NOTE = re.compile(r"\[landed: ")  # result-answer --landed writes this into the verdict
 UNLANDED_LOOKUPS = 6  # gh asks (PRs and branches) one full audit spends on this check
 BRANCH = re.compile(r"\bbranch\s+[`'\"]?([A-Za-z0-9][\w.-]*(?:/[\w.-]+)*)|\bpushed(?:\s+(?:to|as))?\s+[`'\"]?"
                     r"([A-Za-z0-9][\w.-]*(?:/[\w.-]+)+)", re.I)
@@ -931,50 +932,63 @@ def branches_in(text):
     return found
 
 
+def pr_numbers(text):
+    """The PR numbers a text names: "#70", "owner/name#70" and a /pull/70 link, ascending."""
+    return sorted({int(n) for n in re.findall(r"(?<![\w&])#(\d{2,6})\b", text)} | {int(n) for n in REPO_PR.findall(text)})
+
+
+def branch_state(branch, repo):
+    """guide_gh's {"state"} for the newest PR headed by `branch` in `repo` (NONE: no PR), or None: unchecked."""
+    try:
+        import guide_gh
+        return guide_gh.branch_state(branch, repo=repo) if repo else None
+    except Exception:
+        return None
+
+
+def ask_state(budget, ask, name, repo):
+    """ask(name, repo) when a lookup is left, else None (unchecked). Only a lookup that really ran gh is charged: a
+    cached answer is free, so a full audit's few asks are not spent on the same cached candidates every time."""
+    if not repo or budget[0] <= 0:
+        return None
+    try:
+        import guide_gh
+        before = getattr(guide_gh, "ASKS", None)
+        found = ask(name, repo)
+        budget[0] -= 1 if before is None else guide_gh.ASKS - before
+        return found
+    except Exception:
+        return None
+
+
 def landing(ledger, text, budget):
-    """(landed, why) for the deliverable `text` names. landed is True when gh says a PR or branch of it merged, False
-    when gh says a PR is open or the branch has no PR (why says which), None when nothing could be checked. `budget`
-    is a one-item list: the gh asks left."""
-    open_why, unchecked, asked = [], False, False
-    for number in sorted({int(n) for n in re.findall(r"(?<![\w&])#(\d{2,6})\b", text)} |
-                         {int(n) for n in REPO_PR.findall(text)}):
-        repo = pr_repo(ledger, text, number)
-        if not repo or budget[0] <= 0:
-            unchecked = True
-            continue
-        budget[0] -= 1
-        found = pr_state(number, repo)
+    """(landed, why) for the deliverable `text` names. landed is True when gh says a PR or branch of it merged and none
+    is still open; False when gh says a PR is open, or (with nothing merged) a PR was closed unmerged or the branch has no PR (why says
+    which),
+    None when nothing could be checked. `budget` is a one-item list: the gh asks left."""
+    open_why, merged_why, soft_why, unchecked, asked = [], [], [], False, False
+    repo = pr_repo(ledger, text, None)
+    refs = [(n, "PR #%d" % n, pr_state, pr_repo(ledger, text, n)) for n in pr_numbers(text)]
+    refs += [(b, "a PR of %s" % b, branch_state, repo) for b in branches_in(text)]
+    for name, label, ask, where in refs:
+        found = ask_state(budget, ask, name, where)
+        unchecked = unchecked or found is None
         asked = asked or bool(found)
         state = (found or {}).get("state")
         if state == "MERGED":
-            return True, "#%d merged" % number
-        if state == "OPEN":
-            open_why.append("PR #%d is open" % number)
-        elif state is None:
-            unchecked = True
-    for branch in branches_in(text):
-        repo = pr_repo(ledger, text, None)
-        if not repo or budget[0] <= 0:
-            unchecked = True
-            continue
-        budget[0] -= 1
-        try:
-            import guide_gh
-            found = guide_gh.branch_state(branch, repo)
-        except Exception:
-            found = None
-        asked = asked or bool(found)
-        state = (found or {}).get("state")
-        if state == "MERGED":
-            return True, "%s merged" % branch
-        if state == "OPEN":
-            open_why.append("a PR of %s is open" % branch)
+            merged_why.append("%s merged" % (name if isinstance(name, str) else "#%d" % name))
+        elif state == "OPEN":
+            open_why.append("%s is open" % label)
+        elif state == "CLOSED":
+            soft_why.append("%s was closed unmerged" % label)
         elif state == "NONE":
-            open_why.append("%s has no PR" % branch)
-        elif state is None:
-            unchecked = True
-    if open_why:
-        return False, "; ".join(open_why)
+            soft_why.append("%s has no PR" % name)
+    # one open PR means the deliverable is not all there, whatever else of it merged; a closed PR or a branch with no PR
+    # only when nothing merged
+    if open_why or (soft_why and not merged_why):
+        return False, "; ".join(open_why + soft_why)
+    if merged_why:
+        return True, "; ".join(merged_why)
     words = LANDING_WORDS.search(text)
     if words and (unchecked or not asked):
         return False, "says '%s' (gh unchecked)" % words.group(0)
@@ -999,8 +1013,8 @@ def unlanded(ledger, tables, now, days=UNLANDED_DAYS):
     branches; None of it is cached here (guide_gh caches each answer)."""
     budget, found, cands = [UNLANDED_LOOKUPS], [], []
     for row in gt.results_rows(ledger).values():
-        if not re.match(r"\W*satisfied\b", row["answer"], re.I):
-            continue
+        if not re.match(r"\W*satisfied\b", row["answer"], re.I) or LANDED_NOTE.search(row["answer"]):
+            continue  # a verdict recorded with `--landed "<evidence>"` says where it landed
         at = gt.line_date(row["answer"], now) or gt.line_date(row["delivered"], now)
         if at is None or at < now - days * 86400:
             continue
@@ -1017,7 +1031,7 @@ def unlanded(ledger, tables, now, days=UNLANDED_DAYS):
             cands.append(("session", session_name(cell), result, at, {rid[:6]}))
     covers = open_covers(ledger, tables, now)
     for kind, name, text, at, ids in cands:
-        ids = set(ids) | {"#%s" % n for n in re.findall(r"(?<![\w&])#(\d{2,6})\b", text)} | set(branches_in(text))
+        ids = set(ids) | {"#%d" % n for n in pr_numbers(text)} | set(branches_in(text))
         ids = {i.lower() if not i.startswith("#") else i for i in ids}
         if unlanded_covered(ids, covers):
             continue

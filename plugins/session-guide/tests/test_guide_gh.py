@@ -51,14 +51,16 @@ class BranchStateTest(GhBase):
         got, run = self.ask("[]")
         self.assertEqual(got, {"state": "NONE"})
         self.assertEqual(run.call_args[0][0], ["gh", "pr", "list", "--repo", "acme/widgets", "--head", "guide/x",
-                                               "--state", "all", "--limit", "5", "--json", "state,number"])
+                                               "--state", "all", "--limit", "10", "--json", "state,number"])
 
-    def test_merged_beats_open_beats_closed(self):
-        self.assertEqual(self.ask('[{"state":"CLOSED"},{"state":"OPEN"},{"state":"MERGED"}]')[0], {"state": "MERGED"})
-        os.remove(self.cache)
-        self.assertEqual(self.ask('[{"state":"CLOSED"},{"state":"OPEN"}]')[0], {"state": "OPEN"})
-        os.remove(self.cache)
-        self.assertEqual(self.ask('[{"state":"CLOSED"}]')[0], {"state": "CLOSED"})
+    def test_the_newest_pr_decides(self):
+        """A branch reused after an older PR merged is not landed while its newer PR is open or closed."""
+        pr = '{"number":%d,"state":"%s"}'
+        for states, want in ((((5, "MERGED"), (9, "OPEN")), "OPEN"), (((9, "CLOSED"), (5, "MERGED")), "CLOSED"),
+                             (((5, "OPEN"), (9, "MERGED")), "MERGED")):
+            if os.path.exists(self.cache):
+                os.remove(self.cache)
+            self.assertEqual(self.ask("[%s]" % ",".join(pr % s for s in states))[0], {"state": want})
 
     def test_cached_and_fail_open(self):
         self.ask("[]")

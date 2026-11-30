@@ -39,7 +39,7 @@ def ledger_text():
         "| %s | old closed one | lead [bbbbbb] | DONE %s |" % (d(9), d(8)),
         "| %s | old open one | lead [bbbbbb] | ASK |" % d(9),
         "| %s | fresh closed one | lead [bbbbbb] | DONE %s |" % (d(1), d(1)),
-        "| undated closed row | lead [bbbbbb] | DONE |", "",
+        "| undated closed row | lead [bbbbbb] | DONE |", "| %s | ~~struck row~~ | lead [bbbbbb] | was ASK |" % d(9), "",
         "## Results for you", "| Deliverable | Link | Delivered | Asked | Answer |", "|---|---|---|---|---|",
         "| old satisfied | x | %s | %s | satisfied %s |" % (full(10), full(10), full(10)),
         "| older satisfied | x | %s | %s | satisfied %s |" % (full(20), full(20), full(20)),
@@ -58,6 +58,9 @@ class ArchiveTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="guide-archive-")
         self.addCleanup(shutil.rmtree, self.dir, True)
+        patcher = mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.ledger = os.path.join(self.dir, "ledger.md")
         with open(self.ledger, "w") as f:
             f.write(ledger_text())
@@ -72,7 +75,7 @@ class ArchiveTest(unittest.TestCase):
     def test_moves_old_log_lines_and_closed_rows_only(self):
         found = self.run_archive()
         left, moved = self.text(), self.text(found["path"])
-        for gone in ("old entry", "continuation of the old", "older entry", "old closed one", "older satisfied",
+        for gone in ("old entry", "continuation of the old", "older entry", "old closed one", "struck row", "older satisfied",
                      "| #1 |", "[aaa111]"):
             self.assertNotIn(gone, left, gone)
             self.assertIn(gone, moved, gone)
@@ -128,6 +131,15 @@ class ArchiveTest(unittest.TestCase):
             after = sorted(r["key"] for r in ga.audit(self.ledger, full=False, now=NOW)["rows"])
         self.assertEqual(before, after)
 
+    def test_merge_evidence_in_the_archive_still_counts(self):
+        with open(self.ledger, "a") as f:
+            f.write("- %s 08:00: merged #70 to main\n" % d(8))
+        before = [h["key"] for h in gt.ledger_hits(self.ledger, 0, NOW)]
+        self.assertIn("#70", before)
+        self.run_archive()
+        self.assertNotIn("merged #70", self.text())
+        self.assertEqual([h["key"] for h in gt.ledger_hits(self.ledger, 0, NOW)], before)
+
     def test_cli(self):
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.dir, SESSION_GUIDE_GH="0")
         out = subprocess.run([sys.executable, TITLE, "archive", "--ledger", self.ledger, "--days", "3", "--dry-run"],
@@ -159,6 +171,9 @@ class HookSpeedTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="guide-speed-")
         self.addCleanup(shutil.rmtree, self.dir, True)
+        config = mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.dir)
+        config.start()
+        self.addCleanup(config.stop)
         self.ledger = os.path.join(self.dir, "ledger.md")
         with open(self.ledger, "w") as f:
             f.write(ledger_text())

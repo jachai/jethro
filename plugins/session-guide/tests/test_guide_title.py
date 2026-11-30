@@ -1206,6 +1206,11 @@ class ResultsTest(GuideTitleBase):
         self.assertIn("waits on its landing row", out)
         self.assertNotIn("not landed", out)
 
+    def test_the_landed_evidence_is_kept_in_the_verdict(self):
+        self.result("tree page", "http://localhost:3000/lots")
+        self.answer("tree page", "satisfied", "--landed", "deployed to staging")
+        self.assertIn("[landed: deployed to staging]", open(self.ledger).read())
+
     def test_satisfied_with_a_landing_row_that_does_not_exist_fails(self):
         self.result("tree page", "http://localhost:3000/lots")
         r = self.run_script("result-answer", "tree page", "satisfied", "--landing-row", "no such row")

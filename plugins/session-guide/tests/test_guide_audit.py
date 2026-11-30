@@ -47,14 +47,18 @@ def fake_gh(answers, calls=None):
         if not repo:
             return None
         calls.append((int(str(number).lstrip("#")), repo))
+        module.ASKS += int(str(number).lstrip("#")) not in module.cached
         return answers.get(int(str(number).lstrip("#")))
 
     module.branches = {}  # branch -> {"state": ...}: what branch_state answers
+    module.ASKS = 0  # gh runs so far, as the real guide_gh counts them: a number in `module.cached` costs none
+    module.cached = set()
 
     def branch_state(branch, repo=None, cache=None, now=None):
         if not repo:
             return None
         calls.append((branch, repo))
+        module.ASKS += 1
         return module.branches.get(branch)
 
     module.pr_state = pr_state
@@ -552,6 +556,41 @@ class UnlandedTest(AuditCase):
         self.assertIn("guide/lot-page has no PR", row["why"])
         self.assertIn(("guide/lot-page", "acme/widgets"), self.gh_calls)
         self.branches["guide/lot-page"] = {"state": "MERGED"}
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_an_open_pr_beats_a_merged_one_the_deliverable_also_names(self):
+        self.gh[70] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
+        self.gh[71] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70 merged, follow-up PR #71"))
+        row, = self.unlanded(self.audit(full=True))
+        self.assertIn("PR #71 is open", row["why"])
+
+    def test_a_pr_closed_unmerged_is_flagged_unless_something_merged(self):
+        self.gh[70] = {"state": "CLOSED", "mergedAt": None}
+        self.results(self.satisfied("lot page", "PR #70"))
+        row, = self.unlanded(self.audit(full=True))
+        self.assertIn("PR #70 was closed unmerged", row["why"])
+        self.gh[71] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
+        self.results(self.satisfied("lot page", "PR #70 closed, replaced by PR #71"))
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_a_pr_link_is_covered_by_an_open_row_naming_its_number(self):
+        self.gh[70] = {"state": "OPEN", "mergedAt": None}
+        self.results(self.satisfied("lot page", "https://github.com/acme/widgets/pull/70"),
+                     open_=["| land lot page: merge #70 | lead [3fa9c1] | ASK |"])
+        self.assertEqual(self.unlanded(self.audit(full=True)), [])
+
+    def test_cached_answers_do_not_use_up_the_lookups(self):
+        """Six cached PRs ahead of a seventh must not keep it from ever being asked."""
+        for n in range(70, 77):
+            self.gh[n] = {"state": "OPEN", "mergedAt": None}
+        self.fake.cached.update(range(70, 76))
+        self.results(*[self.satisfied("page %d" % n, "PR #%d" % n) for n in range(70, 77)])
+        with mock.patch.object(ga, "UNLANDED_LOOKUPS", 1):
+            self.assertEqual(len(self.unlanded(self.audit(full=True))), 7)
+
+    def test_a_verdict_recorded_as_landed_is_not_flagged(self):
+        self.results(self.satisfied("tree page", "http://localhost:3000/lots", answer="satisfied [landed: PR #70 merged]"))
         self.assertEqual(self.unlanded(self.audit(full=True)), [])
 
     def test_an_open_row_that_names_it_covers_it(self):

@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format is based on
   no PR"), and flagged "satisfied, not landed" when no open Open items row or reminder names them. Full audits compute
   it; quick audits reuse it until an open row covers it. `audit --unlanded` prints only those rows (the handoff's list),
   the hook line tells the guide to write each its landing row, and `set <key> done` hides one.
+  A branch's state is its newest PR's (a reused branch whose older PR merged is not landed while the newer one is open),
+  an open PR beats a merged one the deliverable also names, a PR closed unmerged counts as not landed unless something
+  merged, a PR link is covered by an open row naming its number, `--landed "<evidence>"` is kept in the verdict as
+  `[landed: ...]` so the audit stops asking, and a lookup that was answered from gh's cache does not use up the audit's
+  six asks.
 - `NOT_DONE` also matches "no PR", "nothing merged", "no merge" and "local only", so "pushed, no PR, nothing merged" no
   longer counts as a clean end of a session.
 - SKILL.md §4 Open items: every "don't touch it" / "does not take it" in a brief and every "found, not fixed" line in a
@@ -27,7 +32,7 @@ All notable changes to this project are documented here. The format is based on
 - `guide_title.py archive [--days 3] [--dry-run]`: moves the ledger's log lines and closed Open items / Results /
   Verifications / Claims rows older than N days into `ledger-archive-<date>.md` next to the ledger, keeping every table,
   its header and every open row (Results keep satisfied rows 14 days and Verifications and Claims 7, which other checks
-  read). The audit finds the same rows before and after.
+  read). The audit finds the same rows before and after. Merge evidence in the archive files still counts (`ledger_hits` reads them), and `~~struck~~` rows move.
 
 ### Changed
 - The prompt hook is cheaper and bounded. On a live 2.4 MB ledger a cold hook took 5.8 s (the old one timed out at 10 s
