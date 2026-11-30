@@ -514,6 +514,11 @@ class HookTest(FinishedBase):
         gf.mark_reviewed(self.ledger, [])
         self.assertNotIn("session-guide finished:", self.hook())
 
+    def test_new_session_minutes_zero_still_lists_finished_sessions(self):
+        with mock.patch.dict(os.environ, SESSION_GUIDE_NEW_SESSION_MINUTES="0"):  # the setting is the sweep's, not this look's
+            context = self.hook()
+        self.assertIn("clean 'hook worker' [%s]" % sid_of(0x40)[:8], context)
+
     def test_hook_says_nothing_when_the_look_is_off(self):
         with mock.patch.dict(os.environ, SESSION_GUIDE_FINISHED_HOURS="0"):
             self.assertNotIn("session-guide finished:", self.hook())

@@ -75,7 +75,8 @@ class GuideTitleBase(unittest.TestCase):
                             "SESSION_GUIDE_NEW_SESSION_MINUTES", "SESSION_GUIDE_SLEEP_HOURS")}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0",  # never the network, nor ~/.claude.json
                    SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull,  # nor this machine's memory and processes
-                   SESSION_GUIDE_FINISHED_HOURS="0")  # the finished paragraph is tested in test_guide_finished
+                   SESSION_GUIDE_FINISHED_HOURS="0",  # the finished paragraph is tested in test_guide_finished
+                   SESSION_GUIDE_SETTLE_HOURS="0")  # no closed-session watcher lingers after a test; the watcher tests turn it on
         env.update(extra_env)
         return subprocess.run([sys.executable, SCRIPT] + list(args), input=stdin, capture_output=True, text=True,
                               env=env)
@@ -624,6 +625,49 @@ class GuideTitleTest(GuideTitleBase):
         self.job(WORKER, "🟧🟧 (g) billing lead")  # the process ended
         self.assertNotIn("CLOSE message", self.hook().stdout)
         self.assertEqual(json.load(open(path))["name"], "✅ billing lead")
+
+    def wait_for_name(self, path, name, seconds=5):
+        end = time.time() + seconds
+        while time.time() < end and json.load(open(path))["name"] != name:
+            time.sleep(0.05)
+        return json.load(open(path))["name"]
+
+    def test_done_on_a_live_session_starts_a_watcher_that_renames_it_when_the_process_ends(self):
+        path = self.job(WORKER, "🟧🟧 (g) billing lead", alive=True)
+        self.run_script("guided", WORKER)
+        r = self.run_script("done", WORKER, SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05")
+        self.assertIn("watcher", r.stdout)
+        time.sleep(0.3)
+        self.assertEqual(json.load(open(path))["name"], "🟧🟧 (g) billing lead")  # alive: nothing renamed yet
+        self.job(WORKER, "🟧🟧 (g) billing lead")  # the process ended
+        self.assertEqual(self.wait_for_name(path, "✅ billing lead"), "✅ billing lead")
+
+    def test_the_watcher_gives_up_when_the_marker_is_gone(self):
+        path = self.job(WORKER, "🟧🟧 (g) billing lead", alive=True)
+        self.run_script("done", WORKER, SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05")
+        os.remove(os.path.join(self.cfg, "session-guide", "guides", WORKER))  # no longer marked closed
+        self.job(WORKER, "🟧🟧 (g) billing lead")
+        time.sleep(0.5)
+        self.assertEqual(json.load(open(path))["name"], "🟧🟧 (g) billing lead")
+
+    def test_a_guide_prompt_starts_a_watcher_for_a_held_session_with_a_plain_title(self):
+        self.run_script("mark", self.ledger, "--session", GUIDE)
+        path = self.job(WORKER, "billing lead", alive=True)
+        self.run_script("done", WORKER)  # no watcher yet: SETTLE_HOURS is 0 here
+        self.hook(SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05")
+        self.job(WORKER, "billing lead")  # the process ended
+        self.assertEqual(self.wait_for_name(path, "✅ billing lead"), "✅ billing lead")
+
+    def test_a_second_watcher_for_the_same_session_exits_at_once(self):
+        self.job(WORKER, "billing lead", alive=True)
+        self.run_script("guided", WORKER)
+        self.run_script("done", WORKER, SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05")
+        time.sleep(0.3)
+        r = subprocess.run([sys.executable, SCRIPT, "settle-wait", WORKER], capture_output=True, text=True, timeout=5,
+                           env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg,
+                                    SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05"))
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))  # the first one holds the lock; this returns
+        self.job(WORKER, "billing lead")  # the first watcher sees the process end and finishes
 
     def test_a_held_session_with_a_plain_title_is_not_worth_a_message(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
