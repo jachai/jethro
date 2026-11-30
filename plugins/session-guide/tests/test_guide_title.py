@@ -667,7 +667,14 @@ class GuideTitleTest(GuideTitleBase):
                            env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg,
                                     SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05"))
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))  # the first one holds the lock; this returns
-        self.job(WORKER, "billing lead")  # the first watcher sees the process end and finishes
+        path = self.job(WORKER, "billing lead")  # the first watcher sees the process end, renames and finishes
+        self.assertEqual(self.wait_for_name(path, "\u2705 billing lead"), "\u2705 billing lead")
+
+    def test_a_watcher_is_not_started_when_the_setting_is_zero(self):
+        self.job(WORKER, "billing lead", alive=True)
+        self.run_script("guided", WORKER)
+        r = self.run_script("done", WORKER, SESSION_GUIDE_SETTLE_HOURS="0")
+        self.assertNotIn("watcher", r.stdout)
 
     def test_a_held_session_with_a_plain_title_is_not_worth_a_message(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)

@@ -722,6 +722,17 @@ class LaunchTest(ReconcileBase):
         r, log = self.launch("--", "--resume", self.SID, "You are 'billing lead (3)', go on")
         self.assertNotIn("--name", log["argv"])
 
+    def test_every_resume_form_keeps_the_title(self):
+        for args in (["--resume=" + self.SID, "You are 'billing lead (3)', go on"], ["-r", self.SID, "You are 'x lead', go"],
+                     ["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
+            r, log = self.launch("--", *args)
+            self.assertEqual([a for a in log["argv"] if a.startswith("\U0001f7e7")], [], args)
+            self.assertNotIn("naming it", r.stdout)
+
+    def test_a_short_brief_name_still_counts(self):
+        r, log = self.launch("--", "You are 'QA', look")
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) QA"])
+
     def test_launch_watched(self):
         r, log = self.launch("--watched", "--", "--model", "haiku", "look")
         self.assertEqual((r.returncode, log["while_running"]), (0, "watched"))
@@ -807,6 +818,14 @@ class SuccessorTest(ReconcileBase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("naming it '\U0001f7e7\U0001f7e7 (g) atlas plan rewrite (3)' (its predecessor's)", r.stdout)
         self.assertEqual(json.load(open(self.note_path()))["name"], "")  # the caller passed none
+
+    def test_a_closed_predecessor_lends_its_name_without_the_closed_mark(self):
+        os.makedirs(os.path.join(self.cfg, "jobs", RELAY[:8]))
+        with open(os.path.join(self.cfg, "jobs", RELAY[:8], "state.json"), "w") as f:
+            json.dump({"sessionId": RELAY, "name": "\u2705 atlas plan rewrite (3)"}, f)
+        r = self.launch("--successor-of", RELAY, "--ledger", self.ledger, "--", "--model", "opus", self.PROMPT,
+                        CLAUDE_CODE_SESSION_ID=RELAY)
+        self.assertIn("naming it '\U0001f7e7\U0001f7e7 (g) atlas plan rewrite (3)' (its predecessor's)", r.stdout)
 
     def test_the_guide_launching_a_successor_keeps_the_row_line(self):
         os.makedirs(os.path.join(self.cfg, "session-guide", "guides"))

@@ -2162,7 +2162,7 @@ def flag_value(args, *names):
     return ""
 
 
-BRIEF_NAME = re.compile(r"\A\s*You are '([^'\n]{3,80})'")  # the first words of a worker brief: "You are 'billing lead (3)', ..."
+BRIEF_NAME = re.compile(r"\A\s*You are '([^'\n]{1,80})'")  # the first words of a worker brief: "You are 'billing lead (3)', ..."
 
 
 def launch_named(extra, level, stream, before, args):
@@ -2170,16 +2170,15 @@ def launch_named(extra, level, stream, before, args):
     from its first moment, whether or not a hook gets to run or the marker is written yet.
 
     Claude Code gives a session started with no --name its own title (nameSource "auto") only after its first turn, and
-    the hooks can't prefix a title that is not there yet: the three successors started that way on 11-30 (8d42917c,
-    5718817b, a913ef21) never got the prefix or the icon. So with none passed the name is taken from the brief ("You are
-    '<name>'"), else from the predecessor's own title; with neither, a warning says to pass one. A resumed session
-    keeps the title it has. The hook still prefixes later renames, and strips the same prefix when the level changes."""
-    if "--resume" in extra[:-1] or "--continue" in extra[:-1]:
+    the hooks can't prefix a title that is not there yet: successors started that way never got the prefix or the icon.
+    So with none passed the name is taken from the brief ("You are '<name>'"), else from the predecessor's own title;
+    with neither, a warning says to pass one. A resumed session keeps the title it has. The hook still prefixes later renames, and strips the same prefix when the level changes."""
+    if resumes(extra):
         return extra
     name = flag_value(extra, "--name", "-n")
     bare, how = name, ""
     if not bare:
-        found = BRIEF_NAME.match(extra[-1])
+        found = BRIEF_NAME.match(extra[-1]) if extra else None
         bare = found.group(1).strip() if found else ""
         how = " (from its brief)"
     if not bare and before:
@@ -2209,6 +2208,15 @@ def launch_named(extra, level, stream, before, args):
     return out
 
 
+RESUME_FLAGS = ("--resume", "-r", "--continue", "-c")
+
+
+def resumes(extra):
+    """True when the claude args resume or continue a session (any flag form; the last arg is the prompt unless it is a flag)."""
+    flags = extra if extra and extra[-1].startswith("-") else extra[:-1]
+    return any(a in RESUME_FLAGS or a.startswith("--resume=") for a in flags)
+
+
 def predecessor_name(session_id):
     """The bare name of the session a successor takes over from: its job's name with the level, closed mark and icon off."""
     try:
@@ -2216,6 +2224,9 @@ def predecessor_name(session_id):
             name = (json.load(f).get("name") or "").strip()
     except (OSError, ValueError):
         return ""
+    closed = done_prefix().strip()  # worker_title takes the closed mark off only when it is putting one on
+    if closed and name.startswith(closed):
+        name = name[len(closed):].lstrip()
     icons = title_icons(session_id)
     return worker_title(None, name, "", (icons[0],) + tuple(icons[1]) + ("\0",)) or name
 
@@ -2515,6 +2526,8 @@ def watch_closed(session_id):
     watcher covers the other half: the moment the process ends (a `claude stop`, or its own exit), it writes the closed
     title into the job, instead of waiting for a guide's next prompt. Best effort; returns True when one was started."""
     import subprocess
+    if not env_number("SESSION_GUIDE_SETTLE_HOURS", SETTLE_WAIT_HOURS):
+        return False  # switched off
     try:
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "settle-wait", session_id], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
