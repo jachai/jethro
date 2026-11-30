@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests for skills/session-guide/scripts/guide_title.py. Every test uses its own temp CLAUDE_CONFIG_DIR."""
+import fcntl
+import glob
 import json
 import os
 import re
@@ -66,7 +68,22 @@ class GuideTitleBase(unittest.TestCase):
             f.write(LEDGER)
 
     def tearDown(self):
+        self.end_watchers()
         shutil.rmtree(self.cfg)
+
+    def end_watchers(self, seconds=10):
+        """Make every settle-wait watcher a test started leave, and wait until it has (it holds a lock on its file)."""
+        shutil.rmtree(os.path.join(self.cfg, "session-guide", "guides"), ignore_errors=True)  # no closed marker: it stops
+        end = time.time() + seconds
+        for path in glob.glob(os.path.join(self.cfg, "session-guide", "settle-wait", "*.lock")):
+            with open(path, "w") as lock:
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except OSError:
+                        self.assertLess(time.time(), end, "a watcher is still running: " + path)
+                        time.sleep(0.05)
 
     def run_script(self, *args, stdin="", **extra_env):
         env = {k: v for k, v in os.environ.items()
