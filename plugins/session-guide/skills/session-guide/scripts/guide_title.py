@@ -34,6 +34,8 @@
                                                                the guide owes the user a question: a reminder row
                                      [--closes pr:#N | result:<artifact id> | ticket:<ID> | session:<id8>] ...
                                                                (either form) the reminder closes itself when it happens
+    python3 guide_title.py archive [--days 3] [--dry-run]       move the ledger's old log lines and closed rows into
+                                                               ledger-archive-<date>.md next to it (guide_archive.py)
     python3 guide_title.py claim merge | run | done | list ... merges and commands asked of someone (guide_claims.py)
     python3 guide_title.py sleep <id> [<hours>] | --due [<hours>]   put that reminder (or every due one) off; the hours
                                                                default to SESSION_GUIDE_SLEEP_HOURS (2)
@@ -185,6 +187,7 @@ Python 3 stdlib only.
 """
 import argparse
 import calendar
+import copy
 import glob
 import json
 import os
@@ -350,6 +353,17 @@ def claims_module():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import guide_claims
         return guide_claims
+    except Exception:
+        return None
+
+
+def archive_module():
+    """guide_archive (move a ledger's old lines and closed rows out), next to this script; None when it can't be loaded."""
+    try:
+        sys.modules.setdefault("guide_title", sys.modules[__name__])
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import guide_archive
+        return guide_archive
     except Exception:
         return None
 
@@ -806,7 +820,7 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
                      "turn, stop each one, in a Bash call of its own: %s"
                      % (len(held), ", ".join(s[:8] for s in held), " && ".join("claude stop " + s[:8] for s in held)))
     parts.extend(sweep_context(found, new_session_minutes()))
-    finished = in_time(finished_context, ledger, session_id, late=late, name="finished")
+    finished = periodic(ledger, "finished", finished_context, ledger, session_id, late=late)
     if finished:
         parts.append(finished)
     if shut:
@@ -869,7 +883,7 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
                      "review with `followups --reviewed`."
                      % (time.strftime(TIME_FORMAT, time.localtime(last)) if last else "never", due,
                         os.path.abspath(__file__)))
-    claims = in_time(claims_context, ledger, late=late, name="claims")
+    claims = periodic(ledger, "claims", claims_context, ledger, late=late)
     if claims:
         parts.append(claims)
     if audit:
@@ -880,7 +894,8 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
     return "\n".join(parts)
 
 
-HOOK_SECONDS = 7.0  # what the hook may spend in all (its timeout is 10 s): SESSION_GUIDE_HOOK_SECONDS
+HOOK_SECONDS = 6.0  # what the hook may spend in all (its timeout is 10 s): SESSION_GUIDE_HOOK_SECONDS
+CHECK_MINUTES = 5.0  # the claims and finished checks run at most this often, in the hook: SESSION_GUIDE_HOOK_CHECK_MINUTES
 HOOK_STARTED = [None]  # when cmd_hook began; None outside the hook (no deadline)
 
 
@@ -919,6 +934,61 @@ def in_time(fn, *args, **kw):
             late.append(name)
         return None
     return box[0]
+
+
+def check_minutes():
+    try:
+        return max(0.0, float(os.environ.get("SESSION_GUIDE_HOOK_CHECK_MINUTES", CHECK_MINUTES)))
+    except ValueError:
+        return CHECK_MINUTES
+
+
+def checks_path(ledger):
+    return os.path.join(os.path.dirname(os.path.abspath(ledger)), "hook-checks.json")
+
+
+def periodic(ledger, name, fn, *args, **kw):
+    """in_time(fn, *args) for the hook's slower checks (claims, finished): skipped (None) when the same check last ran
+    to its end less than check_minutes() ago, so a burst of prompts pays for it once. The time is kept in
+    hook-checks.json next to the ledger. A check that ran out of time is not marked, so the next prompt retries it.
+    Outside the hook (no deadline) it always runs."""
+    if HOOK_STARTED[0] is None or check_minutes() <= 0:
+        return in_time(fn, *args, name=name, **kw)
+    try:
+        with open(checks_path(ledger)) as f:
+            stamps = json.load(f)
+        stamps = stamps if isinstance(stamps, dict) else {}
+    except (OSError, ValueError):
+        stamps = {}
+    now = time.time()
+    if 0 <= now - float(stamps.get(name) or 0) < check_minutes() * 60:
+        return None
+    late = kw.get("late")
+    before = len(late) if late is not None else 0
+    found = in_time(fn, *args, name=name, **kw)
+    if late is None or len(late) == before:
+        stamps[name] = now
+        try:
+            tmp = "%s.%d.tmp" % (checks_path(ledger), os.getpid())
+            with open(tmp, "w") as f:
+                json.dump(stamps, f)
+            os.replace(tmp, checks_path(ledger))
+        except OSError:
+            pass
+    return found
+
+
+def start_watchdog():
+    """A hook that overruns is killed by Claude Code at its 10 s timeout, which the user sees as an error on every
+    prompt. This timer ends the process quietly (exit 0, no output) 1.5 s after the hook's own budget, well before that."""
+    import threading
+
+    def stop():
+        os._exit(0)
+    timer = threading.Timer(hook_seconds() + 1.5, stop)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def gh_budget():
@@ -1085,6 +1155,7 @@ def cmd_hook():
         sid = event["session_id"]
         current = (event.get("session_title") or "").strip()
         HOOK_STARTED[0] = time.time()
+        watchdog = start_watchdog()
         gh_budget()  # before the audit and the claims, which may call gh
         if marker_content(sid) or any(title_icons(sid)):
             sync_session_titles(sid, marker_content(sid))
@@ -1102,9 +1173,14 @@ def cmd_hook():
             output["sessionTitle"] = title
         if context:
             output["additionalContext"] = context
+        watchdog.cancel()  # never cut off mid-answer
         if title or context:
             json.dump({"hookSpecificOutput": output}, sys.stdout)  # ASCII-escaped: any locale
     except Exception:  # fail open: a broken guide title must never block a prompt
+        pass
+    try:
+        watchdog.cancel()
+    except Exception:
         pass
     HOOK_STARTED[0] = None
     return 0
@@ -1240,7 +1316,34 @@ def split_row(line):
     return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:-1])]
 
 
+_MEMO = {"stamp": None, "rows": {}}  # what -> parsed rows of the ledger version `stamp`, for this process only
+MEMO_QUIET_SECONDS = 2.0  # a ledger written this recently is read afresh: two writes can share one mtime
+
+
+def memoized(what, ledger, build, copy_rows=True):
+    """build() for `what` of `ledger`, parsed once per process while the ledger file stays as it is (keyed on its path,
+    mtime and size). One hook run reads the same 2 MB ledger for the sessions, the reminders and the results a dozen
+    times; this makes it one parse each. A ledger changed in the last MEMO_QUIET_SECONDS is never cached. The rows
+    come back as copies (callers may edit them) unless `copy_rows` is False."""
+    try:
+        st = os.stat(ledger)
+    except OSError:
+        return build()
+    if time.time() - st.st_mtime < MEMO_QUIET_SECONDS:
+        return build()
+    stamp = (os.path.abspath(ledger), st.st_mtime_ns, st.st_size)
+    if _MEMO["stamp"] != stamp:
+        _MEMO.update(stamp=stamp, rows={})  # one ledger version at a time
+    if what not in _MEMO["rows"]:
+        _MEMO["rows"][what] = build()
+    return copy.deepcopy(_MEMO["rows"][what]) if copy_rows else _MEMO["rows"][what]
+
+
 def session_levels(ledger):
+    return memoized("levels", ledger, lambda: _session_levels(ledger))
+
+
+def _session_levels(ledger):
     """{id6: (level, first cell)} from the ## Sessions table; a session on several rows takes its topmost row's Level."""
     found, in_sessions = {}, False
     for line in open(ledger, errors="replace"):
@@ -1258,6 +1361,10 @@ def session_levels(ledger):
 
 
 def waiting_rows(ledger):
+    return memoized("waiting", ledger, lambda: _waiting_rows(ledger))
+
+
+def _waiting_rows(ledger):
     """{id6: {session, what, asked, remind, owed}} from the table in the ledger's `## Waiting on ...` section. `owed`
     rows are questions the guide owes the user (`waiting ask`), keyed by a hash of the question, not a session."""
     found, inside = {}, False
@@ -1403,6 +1510,10 @@ def result_key(deliverable):
 
 
 def results_rows(ledger):
+    return memoized("results", ledger, lambda: _results_rows(ledger))
+
+
+def _results_rows(ledger):
     """{key: {deliverable, link, delivered, asked, answer}} from the ledger's Results for you table."""
     found, inside = {}, False
     for line in open(ledger, errors="replace"):
@@ -2809,6 +2920,9 @@ def main(argv=None):
     away = away_module()
     if away is not None:
         away.add_parser(sub)
+    archive = archive_module()
+    if archive is not None:
+        archive.add_parser(sub)
     args = p.parse_args(argv)
     commands = {"hook": lambda a: cmd_hook(), "mark": cmd_mark, "unmark": cmd_unmark, "retire": cmd_retire,
                 "guided": lambda a: set_level(a, GUIDED, guided_prefix()),
@@ -2820,7 +2934,7 @@ def main(argv=None):
                 "result-answer": cmd_result_answer, "results-defer": cmd_results_defer, "working": cmd_working,
                 "finished": cmd_finished, "launch": cmd_launch, "settle-wait": cmd_settle_wait, "reconcile": cmd_reconcile,
                 "claim": lambda a: claims.cmd_claim(a), "stream": lambda a: streams.cmd_stream(a),
-                "away": lambda a: away.cmd_away(a)}
+                "away": lambda a: away.cmd_away(a), "archive": lambda a: archive.cmd_archive(a)}
     return commands[args.cmd](args)
 
 

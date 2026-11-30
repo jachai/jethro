@@ -194,7 +194,12 @@ def tickets(text):
 
 
 def sections(ledger):
-    """{heading start: [table rows as cells]} and the ledger's lines, read once."""
+    """{heading start: [table rows as cells]} and the ledger's lines, read once per ledger version (gt.memoized). The
+    result is shared: read it, don't edit it."""
+    return gt.memoized("sections", ledger, lambda: _sections(ledger), copy_rows=False)
+
+
+def _sections(ledger):
     lines = open(ledger, errors="replace").read().splitlines()
     tables, name = {}, ""
     for line in lines:
@@ -762,6 +767,28 @@ def long_waits(waiting, now, index=None, marks=None):
     return found, notes
 
 
+DECISION_REF = re.compile(r"\bD(?:ecisions?)?\s?")
+
+
+def decision_refs(text):
+    """The decision numbers a text refers to: "D12", "Decision 12", "D12/13, 14", "Decisions 5-7 and 9" (a number takes
+    part when it follows the D or a separator and ends at a word boundary). One pass over the text, so a 2 MB ledger is
+    read once however many decisions are checked."""
+    found = set()
+    for m in DECISION_REF.finditer(text):
+        end = m.end()
+        span = _DECISION_SPAN.match(text, end)
+        for run in re.finditer(r"\d+", span.group()):
+            after = end + run.end()
+            if after < len(text) and re.match(r"\w", text[after]) and run.end() == len(span.group()):
+                continue  # "D12abc": no word boundary after the number
+            found.add(run.group())
+    return found
+
+
+_DECISION_SPAN = re.compile(r"[\d/, -]*")
+
+
 def decisions(lines, tables, now, days=DECISION_DAYS):
     """Decisions of the last `days` that nothing else in the ledger refers to and whose words aren't an answer."""
     start = next((i for i, l in enumerate(lines) if l.startswith("## Decisions")), None)
@@ -778,11 +805,14 @@ def decisions(lines, tables, now, days=DECISION_DAYS):
             recent.append((found.group(1), found.group(3), age, line))
     if not recent:
         return []
-    rest = "\n".join(lines[:start] + lines[end:])
+    refs = decision_refs("\n".join(lines[:start] + lines[end:]))
+    by_line = {}  # the other recent decisions that name a number: one pass each, not one scan of the ledger per decision
+    for _, _, _, other in recent:
+        for ref in decision_refs(other):
+            by_line.setdefault(ref, set()).add(other)
     out = []
     for number, text, age, line in recent:
-        named = re.search(r"\bD(?:ecisions?)?\s?(?:[\d/, -]*[/, -])?%s\b" % number, rest) or any(
-            re.search(r"\bD(?:ecisions?)?\s?(?:[\d/, -]*[/, -])?%s\b" % number, other) for _, _, _, other in recent if other != line)
+        named = number in refs or bool(by_line.get(number, set()) - {line})
         if named or ANSWER.search(text):
             continue
         out.append(dict(key="D" + number, kind="decision", tier="decision", label="D" + number,
