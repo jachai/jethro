@@ -1182,6 +1182,47 @@ class ResultsTest(GuideTitleBase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return r.stdout
 
+    def test_satisfied_on_a_branch_deliverable_says_not_landed(self):
+        self.result("lot page", "branch guide/lot-page @ a1b2c3d, no PR", "--from", "page lead [3fa9c1]")
+        out = self.answer("lot page", "satisfied")
+        self.assertIn("not landed: write the landing Open item now (owner + closes:)", out)
+        self.assertNotIn("the stream can close its loose ends:", out)
+        self.assertIn("satisfied", open(self.ledger).read())  # the verdict is the user's: it is recorded anyway
+
+    def test_satisfied_on_localhost_and_draft_deliverables_says_not_landed(self):
+        for name, link in (("tree page", "http://localhost:3000/lots"), ("fix", "draft PR #55"), ("patch", "local commit")):
+            self.result(name, link)
+            self.assertIn("not landed", self.answer(name, "satisfied"))
+
+    def test_satisfied_names_the_landed_evidence_or_the_landing_row(self):
+        self.result("lot page", "branch guide/lot-page, no PR")
+        self.assertIn("landed (PR #70 merged into stage)", self.answer(
+            "lot page", "satisfied", "--landed", "PR #70 merged into stage"))
+        self.result("tree page", "http://localhost:3000/lots")
+        text = open(self.ledger).read().replace("|---|---|\n\n## Log", "|---|---|\n| land tree page: PR into stage | lead [3fa9c1] |"
+                                                " closes: pr:o/r#71 |\n\n## Log")
+        open(self.ledger, "w").write(text)
+        out = self.answer("tree page", "satisfied", "--landing-row", "land tree page")
+        self.assertIn("waits on its landing row", out)
+        self.assertNotIn("not landed", out)
+
+    def test_the_landed_evidence_is_kept_in_the_verdict(self):
+        self.result("tree page", "http://localhost:3000/lots")
+        self.answer("tree page", "satisfied", "--landed", "deployed to staging")
+        self.assertIn("[landed: deployed to staging]", open(self.ledger).read())
+
+    def test_satisfied_with_a_landing_row_that_does_not_exist_fails(self):
+        self.result("tree page", "http://localhost:3000/lots")
+        r = self.run_script("result-answer", "tree page", "satisfied", "--landing-row", "no such row")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("matches no open", r.stderr)
+
+    def test_satisfied_on_a_page_already_where_it_is_used_stays_calm(self):
+        self.result(self.DECK, self.LINK)
+        out = self.answer(self.DECK, "satisfied")
+        self.assertNotIn("not landed", out)
+        self.assertIn("only if the deliverable is already where the user will use it", out)
+
     def test_a_result_is_unanswered_until_the_user_answers_and_the_row_stays(self):
         self.result(self.DECK, self.LINK, "--from", "deck lead [3fa9c1]")
         ledger = open(self.ledger).read()

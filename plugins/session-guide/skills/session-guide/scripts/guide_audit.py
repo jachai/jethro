@@ -89,11 +89,12 @@ import os
 import re
 import sys
 import time
+from itertools import zip_longest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guide_title as gt  # noqa: E402
 
-__version__ = "0.1.29"
+__version__ = "0.1.30"
 IDLE_HOURS = 12  # an idle item older than this with no question to the user is nagged about
 AUDIT_HOURS = 12  # the full audit (transcripts too) is due this often
 QUICK_MINUTES = 10  # the hook recomputes the quick audit at most this often
@@ -107,7 +108,7 @@ AGE_CAP = 7  # days: older than this ranks no higher
 # What a row is worth, by what it is. Its rank is this value x its age in days (capped), half again when its words
 # name prod, an outage, a customer, money or a gate, and half when they call it a glance, an idea or cosmetic.
 VALUE = {"broken": 6, "waiting": 6, "idle": 3, "quiet": 3, "person": 2, "unverified": 2, "unfinished": 2, "check": 2,
-         "recheck": 1, "proposed": 1, "decision": 1, "noresult": 1, "backlog": 1}
+         "recheck": 1, "proposed": 1, "decision": 1, "noresult": 1, "backlog": 1, "unlanded": 3}
 ASK_STATES = ("idle", "quiet", "person", "asked")  # what `covered()` checks before the row is put to anyone
 SWEEP_HOURS = 24  # the hook asks for a strike sweep when the last one is older than this
 STRIKE_DAYS = 3  # a row idle this long is a strike candidate
@@ -146,7 +147,18 @@ ANSWER = re.compile(r"\b(?:done|closed?|closes|dropped|drop|no port|stays?|not n
 # "handed off" is a relay that needs a successor; "handed off to the guide" is a deliverable passed on, a clean end.
 NOT_DONE = re.compile(r"\b(?:blocked|waiting|waits|needs?|pending|partial|push ready|publish ready|draft|"
                       r"handed off(?!\s+(?:it\s+|them\s+)?(?:to|for)\s+(?:the\s+)?(?:guide|user|you)\b)|"
-                      r"fail(?:ed|ing|s)?|stopped|not (?:done|verified|merged|deployed|pushed|finished|landed))\b", re.I)
+                      r"fail(?:ed|ing|s)?|stopped|not (?:done|verified|merged|deployed|pushed|finished|landed)|"
+                      r"no pr(?!\s+(?:needed|required|necessary))|nothing (?:was )?merged|no merge|local[- ]only)\b", re.I)
+# "Satisfied" on a deliverable that is not where the user will use it: a branch, a draft or open PR, a local commit, a
+# localhost page. The audit's `unlanded` check looks for these in Results rows and in DONE sessions' results.
+LANDING_WORDS = gt.LANDING_WORDS
+UNLANDED_DAYS = 14  # Results rows satisfied, and DONE sessions ended, this recently are checked
+LANDED_NOTE = re.compile(r"\[landed: ")  # result-answer --landed writes this into the verdict
+UNLANDED_LOOKUPS = 6  # gh asks (PRs and branches) one full audit spends on this check
+BRANCH = re.compile(r"\bbranch\s+[`'\"]?([A-Za-z0-9][\w.-]*(?:/[\w.-]+)*)|\bpushed(?:\s+(?:to|as))?\s+[`'\"]?"
+                    r"([A-Za-z0-9][\w.-]*(?:/[\w.-]+)+)", re.I)
+NOT_BRANCH = {"a", "an", "the", "to", "it", "and", "or", "with", "of", "is", "was", "for", "off", "from", "that", "this",
+              "name", "names", "in", "on", "no", "not", "only", "still", "main", "master"}
 DECISION = re.compile(r"^(?:[-*]\s*)?\**(?:Decision\s+)?(\d{1,5})(?:\.|\b)\s*\(([^)]*)\)\s*(?:FINAL)?\s*(?:\*\*)?:?\s*(.*)")
 CLOCK = re.compile(r"\s+(\d\d):(\d)[\dx]")
 
@@ -184,7 +196,12 @@ def tickets(text):
 
 
 def sections(ledger):
-    """{heading start: [table rows as cells]} and the ledger's lines, read once."""
+    """{heading start: [table rows as cells]} and the ledger's lines, read once per ledger version (gt.memoized). The
+    result is shared: read it, don't edit it."""
+    return gt.memoized("sections", ledger, lambda: _sections(ledger), copy_rows=False)
+
+
+def _sections(ledger):
     lines = open(ledger, errors="replace").read().splitlines()
     tables, name = {}, ""
     for line in lines:
@@ -752,6 +769,28 @@ def long_waits(waiting, now, index=None, marks=None):
     return found, notes
 
 
+DECISION_REF = re.compile(r"\bD(?:ecisions?)?\s?")
+
+
+def decision_refs(text):
+    """The decision numbers a text refers to: "D12", "Decision 12", "D12/13, 14", "Decisions 5-7 and 9" (a number takes
+    part when it follows the D or a separator and ends at a word boundary). One pass over the text, so a 2 MB ledger is
+    read once however many decisions are checked."""
+    found = set()
+    for m in DECISION_REF.finditer(text):
+        end = m.end()
+        span = _DECISION_SPAN.match(text, end)
+        for run in re.finditer(r"\d+", span.group()):
+            after = end + run.end()
+            if after < len(text) and re.match(r"\w", text[after]) and run.end() == len(span.group()):
+                continue  # "D12abc": no word boundary after the number
+            found.add(run.group())
+    return found
+
+
+_DECISION_SPAN = re.compile(r"[\d/, -]*")
+
+
 def decisions(lines, tables, now, days=DECISION_DAYS):
     """Decisions of the last `days` that nothing else in the ledger refers to and whose words aren't an answer."""
     start = next((i for i, l in enumerate(lines) if l.startswith("## Decisions")), None)
@@ -768,11 +807,14 @@ def decisions(lines, tables, now, days=DECISION_DAYS):
             recent.append((found.group(1), found.group(3), age, line))
     if not recent:
         return []
-    rest = "\n".join(lines[:start] + lines[end:])
+    refs = decision_refs("\n".join(lines[:start] + lines[end:]))
+    by_line = {}  # the other recent decisions that name a number: one pass each, not one scan of the ledger per decision
+    for _, _, _, other in recent:
+        for ref in decision_refs(other):
+            by_line.setdefault(ref, set()).add(other)
     out = []
     for number, text, age, line in recent:
-        named = re.search(r"\bD(?:ecisions?)?\s?(?:[\d/, -]*[/, -])?%s\b" % number, rest) or any(
-            re.search(r"\bD(?:ecisions?)?\s?(?:[\d/, -]*[/, -])?%s\b" % number, other) for _, _, _, other in recent if other != line)
+        named = number in refs or bool(by_line.get(number, set()) - {line})
         if named or ANSWER.search(text):
             continue
         out.append(dict(key="D" + number, kind="decision", tier="decision", label="D" + number,
@@ -881,6 +923,153 @@ def session_rows(ledger, tables, days, now):
     return rows, clean
 
 
+def branches_in(text):
+    """The branch names a text says it pushed or built on ("branch guide/x", "pushed to guide/x"), in order."""
+    found = []
+    for m in BRANCH.finditer(text):
+        name = (m.group(1) or m.group(2)).rstrip(".")
+        if name.lower() not in NOT_BRANCH and len(name) > 2 and name not in found:
+            found.append(name)
+    return found
+
+
+def pr_numbers(text):
+    """The PR numbers a text names: "#70", "owner/name#70" and a /pull/70 link, ascending."""
+    return sorted({int(n) for n in re.findall(r"(?<![\w&])#(\d{2,6})\b", text)} | {int(n) for n in REPO_PR.findall(text)})
+
+
+def branch_state(branch, repo):
+    """guide_gh's {"state"} for the newest PR headed by `branch` in `repo` (NONE: no PR), or None: unchecked."""
+    try:
+        import guide_gh
+        return guide_gh.branch_state(branch, repo=repo) if repo else None
+    except Exception:
+        return None
+
+
+def ask_state(budget, ask, name, repo):
+    """ask(name, repo) when a lookup is left, else None (unchecked); each ask spends one lookup."""
+    if not repo or budget[0] <= 0:
+        return None
+    budget[0] -= 1
+    return ask(name, repo)
+
+
+def landing(ledger, text, budget):
+    """(landed, why) for the deliverable `text` names. landed is True when gh says a PR or branch of it merged and none
+    is still open; False when gh says a PR is open, or (with nothing merged) a PR was closed unmerged or the branch has no PR (why says
+    which),
+    None when nothing could be checked, or when something merged but a reference was not reached (neither landed nor
+    flagged now; an already flagged row stays). `budget` is a one-item list: the gh asks left. The third item is True when the
+    answer can't change: every reference was checked and each is a PR (a branch can get a new PR; a merge is final)."""
+    open_why, merged_why, soft_why, unchecked, asked = [], [], [], False, False
+    repo = pr_repo(ledger, text, None)
+    refs = [(n, "PR #%d" % n, pr_state, pr_repo(ledger, text, n)) for n in pr_numbers(text)]
+    branches = branches_in(text)
+    refs += [(b, "a PR of %s" % b, branch_state, repo) for b in branches]
+    for name, label, ask, where in refs:
+        found = ask_state(budget, ask, name, where)
+        unchecked = unchecked or found is None
+        asked = asked or bool(found)
+        state = (found or {}).get("state")
+        if state == "MERGED":
+            merged_why.append("%s merged" % (name if isinstance(name, str) else "#%d" % name))
+        elif state == "OPEN":
+            open_why.append("%s is open" % label)
+        elif state == "CLOSED":
+            soft_why.append("%s was closed unmerged" % label)
+        elif state == "NONE":
+            soft_why.append("%s has no PR" % name)
+    # one open PR means the deliverable is not all there, whatever else of it merged; a closed PR or a branch with no PR
+    # only when nothing merged
+    if open_why or (soft_why and not merged_why):
+        return False, "; ".join(open_why + soft_why), False
+    if merged_why and unchecked:
+        return None, "", False  # a reference was not reached: neither landed nor flagged now (a flagged row stays)
+    if merged_why:
+        return True, "; ".join(merged_why), not branches
+    words = LANDING_WORDS.search(text)
+    if words and (unchecked or not asked):
+        return False, "says '%s' (gh unchecked)" % words.group(0), False
+    return None, "", False
+
+
+def unlanded_covered(ids, covers):
+    """True when an open row (Open items, reminder) names one of the `ids` (a PR "#12", a branch, the deliverable, an id)."""
+    return any(re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(i), c) for i in ids if i.startswith("#") or len(i) >= 6
+               for c in covers)
+
+
+def open_covers(ledger, tables, now):
+    """The lower-cased text of every open Open items row and reminder: what can cover an unlanded deliverable."""
+    return [i["text"].lower() for i in open_items(tables, now)] + [w["what"].lower() for w in gt.waiting_rows(ledger).values()]
+
+
+def rotated(rows, by):
+    by = by % len(rows) if rows else 0
+    return rows[by:] + rows[:by]
+
+
+def unlanded(ledger, tables, now, days=UNLANDED_DAYS, memo=None):
+    """Rows for deliverables the user was satisfied with (a Results row answered satisfied, a DONE session) that are
+    not where the user will use them: gh says their PR is open, their branch has no PR, or the words say draft / local /
+    no PR and gh can't tell. A deliverable an open row names is covered: it has an owner. Needs gh for PRs and
+    branches; guide_gh caches each answer for 10 minutes, and full audits run hours apart, so `memo` carries what the
+    last full audit learned: {"landed": the candidate keys gh said landed (a merge is final: not asked again), "prev":
+    {key: row} of the rows it flagged}, and "round" (full audits so far). Candidates not flagged before are asked first,
+    each group starting further along every round, so no few deliverables keep the others from ever being asked; a
+    flagged one the budget didn't reach keeps its previous row. Only a PR merge is final: a branch can get a new PR."""
+    memo = {} if memo is None else memo
+    landed_keys, prev = set(memo.get("landed") or ()), memo.get("prev") or {}
+    budget, found, cands = [UNLANDED_LOOKUPS], [], []
+    for row in gt.results_rows(ledger).values():
+        if not re.match(r"\W*satisfied\b", row["answer"], re.I) or LANDED_NOTE.search(row["answer"]):
+            continue  # a verdict recorded with `--landed "<evidence>"` says where it landed
+        at = gt.line_date(row["answer"], now) or gt.line_date(row["delivered"], now)
+        if at is None or at < now - days * 86400:
+            continue
+        text = " ".join((row["deliverable"], row["link"], row["answer"]))
+        ids = {row["deliverable"].lower(), *ARTIFACT.findall(row["link"])}
+        cands.append(("result", row["deliverable"], text, at, ids))
+    levels = gt.session_levels(ledger)
+    for rid, (path, at) in transcripts(now - days * 86400).items():
+        level, cell = levels.get(rid[:6], ("", ""))
+        if level != "DONE":
+            continue
+        result = last_result(path)[0]
+        if result and LANDING_WORDS.search(result):
+            cands.append(("session", session_name(cell), result, at, {rid[:6]}))
+    covers = open_covers(ledger, tables, now)
+    keyed = [(item_key("unlanded " + c[0] + c[1]), c) for c in cands]
+    spin = memo["round"] = int(memo.get("round") or 0) + 1  # each full audit starts its asks further along the list
+    fresh = rotated([kc for kc in keyed if kc[0] not in prev], spin)
+    flagged = rotated([kc for kc in keyed if kc[0] in prev], spin)
+    keyed = [kc for pair in zip_longest(fresh, flagged) for kc in pair if kc]  # alternate: neither group starves the other
+    memo["landed"] = set()
+    for key, (kind, name, text, at, ids) in keyed:
+        mkey = item_key("landed " + kind + name + text)  # a changed deliverable is asked again
+        if mkey in landed_keys:
+            memo["landed"].add(mkey)
+            continue
+        ids = set(ids) | {"#%d" % n for n in pr_numbers(text)} | set(branches_in(text))
+        ids = {i.lower() if not i.startswith("#") else i for i in ids}
+        if unlanded_covered(ids, covers):
+            continue
+        landed, why, final = landing(ledger, text, budget)
+        if landed and final:
+            memo["landed"].add(mkey)
+        if landed is None and key in prev:  # not reached this time: it stays flagged until gh says otherwise
+            found.append(dict(prev[key], age=max(0.0, now - at), state="unlanded"))
+        if landed is not False:
+            continue
+        found.append(dict(key=key, kind="unlanded", tier="unlanded", state="unlanded",
+                          age=max(0.0, now - at), at=at, ids=sorted(ids), label=name[:40], why=why,
+                          what="satisfied, not landed: '%s' (%s)" % (name[:60], why),
+                          next="write the Open item 'land %s: <next step>' with an owner and `closes:` (or `set <key> done` "
+                               "when it is landed)" % name[:40]))
+    return found
+
+
 def score(row, days=DAYS):
     """value x age: how much an hour of the guide's attention is worth on this row."""
     age = min(row["age"], AGE_CAP * 86400) / 86400 if row.get("age") is not None else days / 2
@@ -946,12 +1135,19 @@ def audit(ledger, days=DAYS, full=True, queues=(), now=None):
     waits, notes = long_waits(waiting, now, index, marks)
     other = unverified(ledger, tables, min(days, gt.FOLLOWUP_DAYS), full, now) + waits
     other += decisions(lines, tables, now)
-    clean = None
+    clean, landed_keys = None, None
     if full:
         sessions, clean = session_rows(ledger, tables, days, now)
-    else:  # the last full audit's session rows still stand
+        memo = dict(landed=state.get("landed"), round=state.get("landed_round"), prev={r["key"]: r for r in state.get("unlanded") or [] if r.get("key")})
+        lands = unlanded(ledger, tables, now, memo=memo)
+        landed_keys = dict(landed=sorted(memo["landed"]), round=memo["round"])
+    else:  # the last full audit's session rows still stand, and so do its unlanded ones that no open row covers yet
         sessions = [dict(r, age=now - r["ended"]) for r in state.get("sessions") or [] if r.get("ended")]
+        covers = open_covers(ledger, tables, now)
+        lands = [dict(r, age=max(0.0, now - r["at"])) for r in state.get("unlanded") or []
+                 if r.get("at") and not unlanded_covered(set(r["ids"]), covers)]
     checked = {t for r in other if r["kind"] == "unverified" for t in tickets(r["what"])}
+    other += lands
     other += [r for r in sessions if not (r.get("prs") and set(r["prs"]) <= checked)]  # those PRs are rows already
     rows = work + checks
     for row in other:
@@ -966,12 +1162,12 @@ def audit(ledger, days=DAYS, full=True, queues=(), now=None):
     ages = [r["age"] for r in work if r["age"] is not None]
     nag = [r for r in work if r["age"] is None or r["age"] > idle_hours() * 3600]
     count = lambda kind: sum(r["kind"] == kind and r["state"] != "check" for r in rows)  # noqa: E731
-    found = dict(rows=rows, hidden=hidden, nag=nag, clean=clean, at=now, full=full, days=days, reminders=notes,
+    found = dict(rows=rows, hidden=hidden, nag=nag, clean=clean, landed=landed_keys, at=now, full=full, days=days, reminders=notes,
                  future=future_lines(lines, now),
                  counts=dict(idle=len(work), oldest=max(ages) if ages else None, nag=len(nag),
                              check=sum(r["state"] == "check" for r in rows),
                              unverified=count("unverified"), waiting=count("waiting"), decisions=count("decision"),
-                             sessions=count("session"), **{s: sum(h["state"] == s for h in hidden)
+                             sessions=count("session"), unlanded=count("unlanded"), **{s: sum(h["state"] == s for h in hidden)
                                                            for s in ("moving", "asked", "parked", "stale")}))
     found["counts"]["future"] = len(found["future"])
     found["top"] = collapse(found)
@@ -992,7 +1188,7 @@ def group_of(row):
         return ("queue", row["owner"]) if row["kind"] == "queue" else ("owner", owner_head(row["owner"]))
     if row.get("tier") == "broken":
         return ("broken", row.get("same") or row["key"])
-    if row["kind"] in ("unverified", "decision") or row.get("tier") == "noresult":
+    if row["kind"] in ("unverified", "decision", "unlanded") or row.get("tier") == "noresult":
         return (row["tier"],)
     return (row["kind"], row["key"])
 
@@ -1008,6 +1204,8 @@ GROUPS = {  # what a collapsed row says, and its one next action
     "recheck": ("fixes not exercised yet, re-check due", "one read-only re-check on real data for the batch"),
     "proposed": ("verifications proposed and never started", "ask, then start one verify session for them"),
     "broken": ("verifications that found the same break", "start a fix"),
+    "unlanded": ("deliverables the user was satisfied with that are not where they will use them",
+                 "write each its 'land it' Open item now (owner + `closes:`), or `set <key> done` once it is landed"),
     "decision": ("recent decisions nothing in the ledger refers to", "skim; start what is still owed, `set` the rest done"),
     "noresult": ("sessions that ended with no result line", "peek each; hand its work on, or `set` it done"),
     "check": ("rows that later ledger rows show as likely done",
@@ -1083,6 +1281,7 @@ def summary(found):
         c["idle"], " (oldest %s)" % span(c["oldest"]) if c["oldest"] is not None else "", c["nag"], idle_hours(),
         c["unverified"], c["waiting"])
     text += "; %d decision(s) with no trace" % c["decisions"] if c["decisions"] else ""
+    text += "; %d satisfied deliverable(s) not landed" % c["unlanded"] if c.get("unlanded") else ""
     if found["full"]:
         text += "; %d session(s) without a clean end (%d clean)" % (c["sessions"], found["clean"] or 0)
     elif c["sessions"]:
@@ -1104,7 +1303,7 @@ def line(r, wide=110):
     after = (r.get("next") or "—") + ("; " + r["checked"] if r.get("checked") else "")
     return "| %s | %s | %s | %s | %s | %s |" % (
         r["key"], span(r["age"]), "backlog" if r["state"] == "stale" else r["kind"] if r["state"] in (
-            "unverified", "waiting", "decision", "session") else r["state"],
+            "unverified", "waiting", "decision", "session", "unlanded") else r["state"],
         cell(r["what"], wide if len(r.get("members") or ()) < 2 else wide + 60), cell(r["why"], 40),
         cell(after, 240 if r["state"] == "check" else 130 if r.get("checked") else 64))
 
@@ -1244,6 +1443,8 @@ def run(ledger, days=DAYS, full=True, queues=()):
     if full:
         state["full_at"] = found["at"]
         state["sessions"] = [dict(r, names=None) for r in found["rows"] + found["hidden"] if r["kind"] == "session"]
+        state["unlanded"] = [r for r in found["rows"] + found["hidden"] if r["kind"] == "unlanded"]
+        state["landed"], state["landed_round"] = found["landed"]["landed"], found["landed"]["round"]
     late = {r["key"] for r in found["nag"]}
     state["quick"] = dict(at=found["at"], counts=found["counts"], queues=list(queues) or (state.get("quick") or {}).get("queues") or [],
                           nag=["%s %s: %s -> %s" % (r["key"], span(r["age"]), cell(r["what"], 130), (r.get("next") or "ask")
@@ -1253,6 +1454,8 @@ def run(ledger, days=DAYS, full=True, queues=()):
                                                                   "; ".join(r.get("evidence") or []))
                                  for r in found["rows"] if r["state"] == "check"][:5],
                           reminders=found["reminders"],
+                          unlanded=["%s %s: %s" % (r["key"], span(r["age"]), cell(r["what"], 130))
+                                    for r in found["rows"] if r["kind"] == "unlanded"][:5],
                           future=["L%d %s: %s" % (n, written, cell(text, 100)) for n, written, text in found["future"][:5]])
     try:
         if full:
@@ -1305,6 +1508,11 @@ def hook_context(ledger):
                      "worker and `python3 %s set <key> started --session <id>`, or `set <key> asked` / `parked --hours N` "
                      "/ `dropped`. `python3 %s audit` prints the top 10 of everything." % (counts["nag"], idle_hours(), counts.get("idle", 0),
                                                          span(counts.get("oldest")), "\n".join("- " + l for l in quick.get("nag") or []), me, me))
+    if counts.get("unlanded"):
+        parts.append("session-guide audit: %d deliverable(s) the user was satisfied with are not landed where they will "
+                     "use them (open PR, branch with no PR, draft, local only). Write each its Open items row in this "
+                     "turn: 'land <it>: <next step>', an owner, and a `closes:` tag (`set <key> done` once it is landed):\n%s"
+                     % (counts["unlanded"], "\n".join("- " + l for l in quick.get("unlanded") or [])))
     if counts.get("check"):
         parts.append("session-guide audit: %d open row(s) look done already: later ledger rows (or gh) cover them. Do "
                      "not ask the user about them. Confirm each from its evidence, then `python3 %s set <key> done "
@@ -1459,6 +1667,11 @@ def cmd_audit(args):
         print(open_batch(run(ledger, args.days, False, queues)))
         return 0
     found = run(ledger, args.days, not args.quick, queues)
+    if args.unlanded:
+        rows = [r for r in found["rows"] if r["kind"] == "unlanded"]
+        print("\n".join(["| Key | Age | Kind | What | Why | Next action |", "|---|---|---|---|---|---|"] + [line(r) for r in rows])
+              if rows else "Satisfied, not landed: none.")
+        return 0
     print("AUDIT %s, last %g days%s" % (time.strftime(gt.TIME_FORMAT, time.localtime(found["at"])), args.days,
                                         " (quick: the ledger, and the last full audit's sessions)" if args.quick else ""))
     print(render(found, args.limit, args.all, args.group))
@@ -1485,6 +1698,8 @@ def main(argv=None):
     a.add_argument("--all", action="store_true", help="every item, not collapsed, with the moving, asked, parked and backlog ones")
     a.add_argument("--limit", type=int, default=TOP, help="how many rows of the table to print (default %d)" % TOP)
     a.add_argument("--group", metavar="KEY", help="list the items inside one collapsed row (a key ending +N)")
+    a.add_argument("--unlanded", action="store_true",
+                   help="only the deliverables the user was satisfied with that are not landed (the handoff's list)")
     a.add_argument("--queue", action="append", help="a markdown table of approved work; repeatable; remembered")
     a.add_argument("--open-batch", action="store_true",
                    help="the rows still open, grouped by stream, for one keep / start / drop question per group")

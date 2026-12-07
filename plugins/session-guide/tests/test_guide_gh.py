@@ -41,6 +41,43 @@ class GhBase(unittest.TestCase):
         return mock.patch.object(guide_gh.subprocess, "run", side_effect=list(answers))
 
 
+class BranchStateTest(GhBase):
+    def ask(self, out, branch="guide/x", repo="acme/widgets"):
+        with self.run_gh(done(out)) as run:
+            got = guide_gh.branch_state(branch, repo, cache=self.cache, now=NOW)
+        return got, run
+
+    def test_no_pr_for_the_branch(self):
+        got, run = self.ask("[]")
+        self.assertEqual(got, {"state": "NONE"})
+        self.assertEqual(run.call_args[0][0], ["gh", "pr", "list", "--repo", "acme/widgets", "--head", "guide/x",
+                                               "--state", "all", "--limit", "10", "--json", "state,number"])
+
+    def test_the_newest_pr_decides(self):
+        """A branch reused after an older PR merged is not landed while its newer PR is open or closed."""
+        pr = '{"number":%d,"state":"%s"}'
+        for states, want in ((((5, "MERGED"), (9, "OPEN")), "OPEN"), (((9, "CLOSED"), (5, "MERGED")), "CLOSED"),
+                             (((5, "OPEN"), (9, "MERGED")), "MERGED")):
+            if os.path.exists(self.cache):
+                os.remove(self.cache)
+            self.assertEqual(self.ask("[%s]" % ",".join(pr % s for s in states))[0], {"state": want})
+
+    def test_cached_and_fail_open(self):
+        self.ask("[]")
+        with self.run_gh() as run:
+            self.assertEqual(guide_gh.branch_state("guide/x", "acme/widgets", cache=self.cache, now=NOW + 5), {"state": "NONE"})
+        run.assert_not_called()
+        for bad in (dict(branch="", repo="acme/widgets"), dict(branch="a b", repo="acme/widgets"), dict(branch="x", repo="")):
+            with self.run_gh() as run:
+                self.assertIsNone(guide_gh.branch_state(cache=self.cache, now=NOW, **bad))
+            run.assert_not_called()
+        os.remove(self.cache)
+        self.assertIsNone(self.ask("not json")[0])
+        os.remove(self.cache)
+        with self.run_gh(done("", 1)):
+            self.assertIsNone(guide_gh.branch_state("guide/y", "acme/widgets", cache=self.cache, now=NOW))
+
+
 class PrStateTest(GhBase):
 
     def test_open_pr_with_repo(self):

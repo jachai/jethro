@@ -4,6 +4,8 @@
     pr_state(number, repo, cache=None, now=None)
         -> {"state": "OPEN" | "MERGED" | "CLOSED", "mergedAt": "<ISO time>" or None}, or None
     repo_for(ledger, text="", number=None) -> "owner/name" or None
+    branch_state(branch, repo, cache=None, now=None)
+        -> {"state": "OPEN" | "MERGED" | "CLOSED" | "NONE"}, or None   (the newest PR (highest number) whose head is the branch; NONE: no PR)
     set_budget(seconds=None)                  one overall deadline for every gh call this process makes
 
 pr_state runs `gh pr view <number> --repo <owner/name> --json state,mergedAt`, 5 s at most. It needs the repo: with
@@ -179,11 +181,10 @@ def save_cache(path, data, now):
         pass
 
 
-def ask_gh(number, repo, timeout=TIMEOUT):
-    """gh's answer for one PR; None on a failure; CUT when a timeout shorter than TIMEOUT (the budget) ran out."""
+def run_json(cmd, timeout):
+    """The JSON gh prints for `cmd`; None on a failure; CUT when a timeout shorter than TIMEOUT (the budget) ran out."""
     if shutil.which("gh") is None:
         return None
-    cmd = ["gh", "pr", "view", str(number), "--repo", repo, "--json", "state,mergedAt"]
     env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
@@ -194,11 +195,16 @@ def ask_gh(number, repo, timeout=TIMEOUT):
     if out.returncode != 0:
         return None
     try:
-        got = json.loads(out.stdout or "")
+        return json.loads(out.stdout or "")
     except ValueError:
         return None
-    if not isinstance(got, dict):
-        return None
+
+
+def ask_gh(number, repo, timeout=TIMEOUT):
+    """gh's answer for one PR; None on a failure; CUT when the budget ran out."""
+    got = run_json(["gh", "pr", "view", str(number), "--repo", repo, "--json", "state,mergedAt"], timeout)
+    if got is CUT or not isinstance(got, dict):
+        return got if got is CUT else None
     state = str(got.get("state") or "").upper()
     if state not in STATES:
         return None
@@ -206,35 +212,70 @@ def ask_gh(number, repo, timeout=TIMEOUT):
     return {"state": state, "mergedAt": str(merged) if merged else None}
 
 
+def ask_branch(branch, repo, timeout=TIMEOUT):
+    """gh's answer for the PRs whose head is `branch`: {"state": the newest PR's state, or NONE}; None on a failure; CUT
+    when the budget ran out. The newest PR (the highest number) is the current deliverable: a branch reused after an
+    older PR merged is not landed while its newer PR is open or closed."""
+    got = run_json(["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--limit", "10",
+                    "--json", "state,number"], timeout)
+    if got is CUT or not isinstance(got, list):
+        return got if got is CUT else None
+    prs = [g for g in got if isinstance(g, dict) and str(g.get("state") or "").upper() in STATES
+           and isinstance(g.get("number"), int)]
+    if not prs:
+        return {"state": "NONE"}
+    return {"state": str(max(prs, key=lambda g: g["number"])["state"]).upper()}
+
+
+def cached_answer(key, ask, states, cache=None, now=None):
+    """`ask(timeout)`'s answer for `key`, from the cache for CACHE_SECONDS, else asked within the budget and cached.
+    None when gh is off or missing, fails, or the budget is spent (unchecked, so the next call asks again). `states`
+    are the states a cached answer may hold."""
+    if not enabled():
+        return None
+    now = time.time() if now is None else float(now)
+    path = cache or cache_path()
+    data = load_cache(path)
+    hit = data.get(key)
+    if isinstance(hit, dict) and 0 <= now - float(hit.get("at", 0)) < CACHE_SECONDS:
+        answer = hit.get("answer")
+        return dict(answer) if isinstance(answer, dict) and answer.get("state") in states else None
+    left = budget_left()
+    if left is not None and left <= 0.05:
+        return None  # budget spent: unchecked, not a failure
+    answer = ask(TIMEOUT if left is None else min(TIMEOUT, left))
+    if answer is CUT:
+        return None
+    if answer is None and shutil.which("gh") is None:
+        return None  # not installed: nothing to wait for, so nothing to cache
+    data[key] = {"at": now, "answer": answer}
+    save_cache(path, data, now)
+    return answer
+
+
+def branch_state(branch, repo=None, cache=None, now=None):
+    """{"state": "OPEN" | "MERGED" | "CLOSED" | "NONE"} for the newest PR headed by `branch` in `repo`, or None when
+    there is no repo, the branch name is odd, gh is off, missing, fails or times out, or the budget is spent. Same cache
+    and budget as pr_state."""
+    try:
+        branch, repo = (branch or "").strip(), (repo or "").strip()
+        if not re.match(r"^[\w][\w./-]*$", branch) or not re.match(r"^%s$" % NAME, repo):
+            return None
+        return cached_answer("%s@%s" % (repo.lower(), branch), lambda t: ask_branch(branch, repo, t), STATES + ("NONE",),
+                             cache, now)
+    except Exception:  # fail open
+        return None
+
+
 def pr_state(number, repo=None, cache=None, now=None):
     """{"state": "OPEN" | "MERGED" | "CLOSED", "mergedAt": str or None} for PR `number` in `repo` ("owner/name"), or
     None when there is no repo, gh is off, missing, fails or times out, or the budget is spent."""
     try:
-        if not enabled():
-            return None
         n = pr_number(number)
         repo = (repo or "").strip()
         if n is None or not re.match(r"^%s$" % NAME, repo):
             return None  # never the current directory's repository
-        now = time.time() if now is None else float(now)
-        path = cache or cache_path()
-        key = cache_key(n, repo)
-        data = load_cache(path)
-        hit = data.get(key)
-        if isinstance(hit, dict) and 0 <= now - float(hit.get("at", 0)) < CACHE_SECONDS:
-            answer = hit.get("answer")
-            return dict(answer) if isinstance(answer, dict) and answer.get("state") in STATES else None
-        left = budget_left()
-        if left is not None and left <= 0.05:
-            return None  # budget spent: unchecked, not a failure
-        answer = ask_gh(n, repo, TIMEOUT if left is None else min(TIMEOUT, left))
-        if answer is CUT:
-            return None
-        if answer is None and shutil.which("gh") is None:
-            return None  # not installed: nothing to wait for, so nothing to cache
-        data[key] = {"at": now, "answer": answer}
-        save_cache(path, data, now)
-        return answer
+        return cached_answer(cache_key(n, repo), lambda t: ask_gh(n, repo, t), STATES, cache, now)
     except Exception:  # fail open
         return None
 

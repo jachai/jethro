@@ -34,6 +34,8 @@
                                                                the guide owes the user a question: a reminder row
                                      [--closes pr:#N | result:<artifact id> | ticket:<ID> | session:<id8>] ...
                                                                (either form) the reminder closes itself when it happens
+    python3 guide_title.py archive [--days 3] [--dry-run]       move the ledger's old log lines and closed rows into
+                                                               ledger-archive-<date>.md next to it (guide_archive.py)
     python3 guide_title.py claim merge | run | done | list ... merges and commands asked of someone (guide_claims.py)
     python3 guide_title.py sleep <id> [<hours>] | --due [<hours>]   put that reminder (or every due one) off; the hours
                                                                default to SESSION_GUIDE_SLEEP_HOURS (2)
@@ -41,7 +43,10 @@
     python3 guide_title.py result "<deliverable>" <link> [--from "<title [id6]>"]
                                                                a finished deliverable for the user: asks for a verdict
     python3 guide_title.py result-answer "<deliverable>" <satisfied | change | drop | not-looked> [--note "…"]
-                                                               [--every <hours>]   the user's verdict (not-looked: ask again)
+                                                               [--every <hours>] [--landed "<evidence>" | --landing-row
+                                                               <key>]   the user's verdict (not-looked: ask again);
+                                                               satisfied on a branch / draft / local deliverable prints
+                                                               "not landed" until one of the two is given
     python3 guide_title.py results-defer [--ledger <path>]     every due result: not looked yet, at its own cadence
     python3 guide_title.py followups [<ledger>] [--days 3] [--reviewed]   recent fixes/deployments with no verification
     python3 guide_title.py verification <thing> <result> ["<evidence>"]   record one: proposed, running, verified,
@@ -182,6 +187,7 @@ Python 3 stdlib only.
 """
 import argparse
 import calendar
+import copy
 import glob
 import json
 import os
@@ -216,6 +222,12 @@ OWED = "owed question"  # first cell of a waiting row for a question the guide o
 RESULTS_SECTION = "## Results for you"
 RESULTS_TABLE = ["| Deliverable | Link | Delivered | Asked | Answer |\n", "|---|---|---|---|---|\n"]
 ANSWERS = ("satisfied", "change", "drop", "not-looked")
+# A deliverable that is not yet where the user will use it: a branch, a draft or open PR, a local commit, a localhost
+# page. `result-answer ... satisfied` on such a row says so, and guide_audit's `unlanded` check looks for the same words.
+LANDING_WORDS = re.compile(r"\b(?:pushed|no pr|draft (?:pr|pull)|(?:as|in|is) (?:a )?draft|nothing (?:was )?merged|"
+                           r"not merged|no merge|local[- ]only|localhost|side branch|local commit|not pushed)\b|file://",
+                           re.I)
+LANDING_HINT = re.compile(r"\bbranch\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b|127\.0\.0\.1|\bdraft\b|\blocal\b", re.I)
 RESULT_HOURS = 1  # "haven't looked yet": ask again this often, unless the user picks another cadence
 UNANSWERED = "\u2014"  # the Answer cell until the user answers
 ASK_AGAIN = re.compile(r"ask again (\d{4}-\d\d-\d\d \d\d:\d\d)(?: \(every ([\d.]+) h\))?")
@@ -341,6 +353,17 @@ def claims_module():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import guide_claims
         return guide_claims
+    except Exception:
+        return None
+
+
+def archive_module():
+    """guide_archive (move a ledger's old lines and closed rows out), next to this script; None when it can't be loaded."""
+    try:
+        sys.modules.setdefault("guide_title", sys.modules[__name__])
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import guide_archive
+        return guide_archive
     except Exception:
         return None
 
@@ -797,7 +820,7 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
                      "turn, stop each one, in a Bash call of its own: %s"
                      % (len(held), ", ".join(s[:8] for s in held), " && ".join("claude stop " + s[:8] for s in held)))
     parts.extend(sweep_context(found, new_session_minutes()))
-    finished = in_time(finished_context, ledger, session_id, late=late, name="finished")
+    finished = periodic(ledger, "finished", finished_context, ledger, session_id, late=late)
     if finished:
         parts.append(finished)
     if shut:
@@ -860,7 +883,7 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
                      "review with `followups --reviewed`."
                      % (time.strftime(TIME_FORMAT, time.localtime(last)) if last else "never", due,
                         os.path.abspath(__file__)))
-    claims = in_time(claims_context, ledger, late=late, name="claims")
+    claims = periodic(ledger, "claims", claims_context, ledger, late=late)
     if claims:
         parts.append(claims)
     if audit:
@@ -871,7 +894,8 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
     return "\n".join(parts)
 
 
-HOOK_SECONDS = 7.0  # what the hook may spend in all (its timeout is 10 s): SESSION_GUIDE_HOOK_SECONDS
+HOOK_SECONDS = 6.0  # what the hook may spend in all (its timeout is 10 s): SESSION_GUIDE_HOOK_SECONDS
+CHECK_MINUTES = 5.0  # the claims and finished checks run at most this often, in the hook: SESSION_GUIDE_HOOK_CHECK_MINUTES
 HOOK_STARTED = [None]  # when cmd_hook began; None outside the hook (no deadline)
 
 
@@ -910,6 +934,61 @@ def in_time(fn, *args, **kw):
             late.append(name)
         return None
     return box[0]
+
+
+def check_minutes():
+    try:
+        return max(0.0, float(os.environ.get("SESSION_GUIDE_HOOK_CHECK_MINUTES", CHECK_MINUTES)))
+    except ValueError:
+        return CHECK_MINUTES
+
+
+def checks_path(ledger):
+    return os.path.join(os.path.dirname(os.path.abspath(ledger)), "hook-checks.json")
+
+
+def periodic(ledger, name, fn, *args, **kw):
+    """in_time(fn, *args) for the hook's slower checks (claims, finished): skipped (None) when the same check last ran
+    to its end less than check_minutes() ago, so a burst of prompts pays for it once. The time is kept in
+    hook-checks.json next to the ledger. A check that ran out of time is not marked, so the next prompt retries it.
+    Outside the hook (no deadline) it always runs."""
+    if HOOK_STARTED[0] is None or check_minutes() <= 0:
+        return in_time(fn, *args, name=name, **kw)
+    try:
+        with open(checks_path(ledger)) as f:
+            stamps = json.load(f)
+        stamps = stamps if isinstance(stamps, dict) else {}
+    except (OSError, ValueError):
+        stamps = {}
+    now = time.time()
+    if 0 <= now - float(stamps.get(name) or 0) < check_minutes() * 60:
+        return None
+    late = kw.get("late")
+    before = len(late) if late is not None else 0
+    found = in_time(fn, *args, name=name, **kw)
+    if late is None or len(late) == before:
+        stamps[name] = now
+        try:
+            tmp = "%s.%d.tmp" % (checks_path(ledger), os.getpid())
+            with open(tmp, "w") as f:
+                json.dump(stamps, f)
+            os.replace(tmp, checks_path(ledger))
+        except OSError:
+            pass
+    return found
+
+
+def start_watchdog():
+    """A hook that overruns is killed by Claude Code at its 10 s timeout, which the user sees as an error on every
+    prompt. This timer ends the process quietly (exit 0, no output) 1.5 s after the hook's own budget, well before that."""
+    import threading
+
+    def stop():
+        os._exit(0)
+    timer = threading.Timer(hook_seconds() + 1.5, stop)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def gh_budget():
@@ -1076,6 +1155,7 @@ def cmd_hook():
         sid = event["session_id"]
         current = (event.get("session_title") or "").strip()
         HOOK_STARTED[0] = time.time()
+        watchdog = start_watchdog()
         gh_budget()  # before the audit and the claims, which may call gh
         if marker_content(sid) or any(title_icons(sid)):
             sync_session_titles(sid, marker_content(sid))
@@ -1093,9 +1173,14 @@ def cmd_hook():
             output["sessionTitle"] = title
         if context:
             output["additionalContext"] = context
+        watchdog.cancel()  # never cut off mid-answer
         if title or context:
             json.dump({"hookSpecificOutput": output}, sys.stdout)  # ASCII-escaped: any locale
     except Exception:  # fail open: a broken guide title must never block a prompt
+        pass
+    try:
+        watchdog.cancel()
+    except Exception:
         pass
     HOOK_STARTED[0] = None
     return 0
@@ -1231,7 +1316,34 @@ def split_row(line):
     return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:-1])]
 
 
+_MEMO = {"stamp": None, "rows": {}}  # what -> parsed rows of the ledger version `stamp`, for this process only
+MEMO_QUIET_SECONDS = 2.0  # a ledger written this recently is read afresh: two writes can share one mtime
+
+
+def memoized(what, ledger, build, copy_rows=True):
+    """build() for `what` of `ledger`, parsed once per process while the ledger file stays as it is (keyed on its path,
+    mtime and size). One hook run reads the same 2 MB ledger for the sessions, the reminders and the results a dozen
+    times; this makes it one parse each. A ledger changed in the last MEMO_QUIET_SECONDS is never cached. The rows
+    come back as copies (callers may edit them) unless `copy_rows` is False."""
+    try:
+        st = os.stat(ledger)
+    except OSError:
+        return build()
+    if time.time() - st.st_mtime < MEMO_QUIET_SECONDS:
+        return build()
+    stamp = (os.path.abspath(ledger), st.st_mtime_ns, st.st_size)
+    if _MEMO["stamp"] != stamp:
+        _MEMO.update(stamp=stamp, rows={})  # one ledger version at a time
+    if what not in _MEMO["rows"]:
+        _MEMO["rows"][what] = build()
+    return copy.deepcopy(_MEMO["rows"][what]) if copy_rows else _MEMO["rows"][what]
+
+
 def session_levels(ledger):
+    return memoized("levels", ledger, lambda: _session_levels(ledger))
+
+
+def _session_levels(ledger):
     """{id6: (level, first cell)} from the ## Sessions table; a session on several rows takes its topmost row's Level."""
     found, in_sessions = {}, False
     for line in open(ledger, errors="replace"):
@@ -1249,6 +1361,10 @@ def session_levels(ledger):
 
 
 def waiting_rows(ledger):
+    return memoized("waiting", ledger, lambda: _waiting_rows(ledger))
+
+
+def _waiting_rows(ledger):
     """{id6: {session, what, asked, remind, owed}} from the table in the ledger's `## Waiting on ...` section. `owed`
     rows are questions the guide owes the user (`waiting ask`), keyed by a hash of the question, not a session."""
     found, inside = {}, False
@@ -1394,6 +1510,10 @@ def result_key(deliverable):
 
 
 def results_rows(ledger):
+    return memoized("results", ledger, lambda: _results_rows(ledger))
+
+
+def _results_rows(ledger):
     """{key: {deliverable, link, delivered, asked, answer}} from the ledger's Results for you table."""
     found, inside = {}, False
     for line in open(ledger, errors="replace"):
@@ -1655,9 +1775,38 @@ def cmd_result_answer(args):
         text += ": " + note if note else ""
         said = {"satisfied": "the stream can close its loose ends", "change": "send the change to its worker; a repeat "
                 "`result` asks again", "drop": "dropped"}[answer]
+        if answer == "satisfied":
+            said = landing_note(ledger, row, note, args)
+            if getattr(args, "landed", None):
+                text += " [landed: %s]" % " ".join(args.landed.split())  # the audit's `unlanded` check reads this
     write_result(ledger, key, [row["deliverable"], row["link"], row["delivered"], asked, text])
     print("%s: %s; %s" % (row["deliverable"], text, said))
     return 0
+
+
+def landing_note(ledger, row, note, args):
+    """What `result-answer ... satisfied` says about where the deliverable lives. "Satisfied" covers what the user saw,
+    not where it lives: a deliverable on a branch, a draft or open PR, a local commit or a localhost page needs a 'land
+    it' Open items row (owner + closes:) in the same turn, and this prints that until --landed or --landing-row says
+    otherwise. It never refuses the verdict: that is the user's."""
+    if getattr(args, "landed", None):
+        return "the stream can close its loose ends: landed (%s)" % " ".join(args.landed.split())
+    if getattr(args, "landing_row", None):
+        want = args.landing_row.strip().lower()
+        audit = audit_module()
+        rows = audit.open_rows(ledger) if audit else []
+        hit = next((r for r in rows if r[1].lower() == want or want in r[2].lower()), None)
+        if not hit:
+            raise SystemExit("--landing-row %r matches no open Open items row or reminder; write the row first" % want)
+        return "the stream waits on its landing row %s: %s" % (hit[1], " ".join(hit[2].split())[:90])
+    text = " ".join((row["deliverable"], row["link"], note))
+    if LANDING_WORDS.search(text) or LANDING_HINT.search(text):
+        return ("not landed: write the landing Open item now (owner + closes:), 'land %s: <next step>', then say so with "
+                "--landing-row <key> (or --landed \"<evidence>\" when it is already where the user will use it); the "
+                "stream does not close its loose ends until then" % row["deliverable"][:50])
+    return ("the stream can close its loose ends only if the deliverable is already where the user will use it; if it "
+            "is a branch, a draft or open PR, a local commit or a localhost page, write its 'land it' Open item now "
+            "(owner + closes:)")
 
 
 def cmd_results_defer(args):
@@ -1667,7 +1816,7 @@ def cmd_results_defer(args):
     due = results_status(ledger)["due"]
     for row in due:
         cmd_result_answer(argparse.Namespace(ledger=ledger, deliverable=row["deliverable"], answer="not-looked",
-                                             every=None, note=None))
+                                             every=None, note=None, landed=None, landing_row=None))
     if not due:
         print("No result is due.")
     return 0
@@ -1739,12 +1888,29 @@ def clause_hits(text, date, source):
     return hits
 
 
+def ledger_lines(ledger):
+    """The ledger's lines, then those of the `ledger-archive-<date>.md` files `guide_title archive` moved out of it (a
+    `### Section` heading there stands for the ledger's `## Section`, and the archive's own headings are left out)."""
+    with open(ledger, errors="replace") as f:
+        yield from f
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(ledger)), "ledger-archive-*.md"))):
+        try:
+            with open(path, errors="replace") as f:
+                for line in f:
+                    if line.startswith("### "):
+                        yield line[1:]
+                    elif not line.startswith("#"):
+                        yield line
+        except OSError:
+            continue
+
+
 def ledger_hits(ledger, since, now):
-    """Deployment hits in the ledger's lines dated since `since`, Verifications left out. A bullet with no date of its
-    own takes the last date above it in its section (a heading's date counts); a table row only its own. Undated lines
-    don't count: there's no telling how old they are."""
+    """Deployment hits in the ledger's lines dated since `since` (archived lines too), Verifications left out. A bullet
+    with no date of its own takes the last date above it in its section (a heading's date counts); a table row only its
+    own. Undated lines don't count: there's no telling how old they are."""
     hits, carried, skip = [], None, False
-    for line in open(ledger, errors="replace"):
+    for line in ledger_lines(ledger):
         if line.startswith("## "):
             skip, carried = line.startswith(VERIFY_SECTION), line_date(line, now)
             continue
@@ -2758,6 +2924,9 @@ def main(argv=None):
     answer.add_argument("--note", help="what to change, or why it was dropped")
     answer.add_argument("--every", type=float, help="not-looked: ask again every this many hours (default %s)"
                                                     % RESULT_HOURS)
+    answer.add_argument("--landed", help="satisfied: the evidence the deliverable is already where the user will use it "
+                                         "(merged PR, deployed URL)")
+    answer.add_argument("--landing-row", help="satisfied: the key or words of the open Open items row that lands it")
     answer.add_argument("--ledger")
     defer = sub.add_parser("results-defer", help="every due Results row becomes not-looked-yet at its own cadence")
     defer.add_argument("--ledger")
@@ -2770,6 +2939,9 @@ def main(argv=None):
     away = away_module()
     if away is not None:
         away.add_parser(sub)
+    archive = archive_module()
+    if archive is not None:
+        archive.add_parser(sub)
     args = p.parse_args(argv)
     commands = {"hook": lambda a: cmd_hook(), "mark": cmd_mark, "unmark": cmd_unmark, "retire": cmd_retire,
                 "guided": lambda a: set_level(a, GUIDED, guided_prefix()),
@@ -2781,7 +2953,7 @@ def main(argv=None):
                 "result-answer": cmd_result_answer, "results-defer": cmd_results_defer, "working": cmd_working,
                 "finished": cmd_finished, "launch": cmd_launch, "settle-wait": cmd_settle_wait, "reconcile": cmd_reconcile,
                 "claim": lambda a: claims.cmd_claim(a), "stream": lambda a: streams.cmd_stream(a),
-                "away": lambda a: away.cmd_away(a)}
+                "away": lambda a: away.cmd_away(a), "archive": lambda a: archive.cmd_archive(a)}
     return commands[args.cmd](args)
 
 
