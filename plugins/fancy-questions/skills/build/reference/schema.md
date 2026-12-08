@@ -21,6 +21,8 @@ merged in file-name order.
 | `lastRound` | | `{url, label, decided, decidedLabel}`: link to the last page and a "5 built · 6 for you" legend. `decided` is a whole number. |
 | `stats` | | `[{value, what, how}]`: counters on the opening screen (`value` is a number). |
 | `minutesPerCard` | | Default 0.75; 0-10. Drives "About N minutes". |
+| `demo` | | `true`, or a note (string, ≤ 200 chars): a sample page. It never calls the answer store; answers stay in this browser; the save pill says "Sample page" and the red "NOT reaching" banner never shows. The opening shows the note (or a default line). |
+| `dates` | | `{created, modified, tz?}`: ISO local time with its offset, like `2026-12-08T17:58+02:00` (or `Z`). `created` ≤ `modified`. `tz` is a short zone name (`IST`, `PST`) used only for display. `qw build` writes "Created … · Last modified …" on the opening screen. |
 | `allowedHosts` | | If set, every URL on the page must be on one of these hosts (or a subdomain). |
 
 ## Card
@@ -42,7 +44,8 @@ merged in file-name order.
 | `visual` | warned | One visual (see visuals.md). A card with no visual builds with a warning. |
 | `options` | required | 2-6 options (aim for 2-5), see below. |
 | `notePrompt` | | Placeholder for the always-shown free-text box. |
-| `parts` | | Up to 3 extra questions on the same screen ("Part 2 of 3"). Each has the question fields (`id, question, recommend, today, after, example, facts, links, visual, options, notePrompt`) but no `section`, `short` or `parts`. The card is done only when every part is answered; Next is blocked until then. |
+| `taken` | | `{optionId, by?, why?, picks?}`: the option someone already picked for the reader (see below). Parts may have it too. `optionId` is one of the options but not the discuss option; `by` ≤ 40 chars (default "Claude"); `why` ≤ 200 chars; `picks` only if that option has picks: values from its items, at least `min` of them. |
+| `parts` | | Up to 3 extra questions on the same screen ("Part 2 of 3"). Each has the question fields (`id, question, recommend, today, after, example, facts, links, visual, options, notePrompt, taken`) but no `section`, `short` or `parts`. The card is done only when every part is answered; Next is blocked until then. |
 
 ## Option
 
@@ -73,5 +76,15 @@ merged in file-name order.
 ## Saved answer (what `collect` reads)
 
 Doc id = the question id (card or part), collection `answers`:
-`{v:1, page, qid, card, part, section, tickets (ids joined with ", "), question, optionId, choice (the tone), label, picks[], note, by, at}`.
+`{v:1, page, qid, card, part, section, tickets (ids joined with ", "), question, optionId, choice (the tone), label, picks[], note, by, at, taken?}`.
+`taken` is there only when the question has `taken`: it holds the taken option id.
 `card` is the card id, `part` is 0 for the card itself and 1-3 for parts.
+
+## Pre-answered questions (away mode)
+
+A question with `taken` starts answered with that option. The pick is a seed: it lives in the reader's browser
+only, is never saved to the db, and any real answer (the reader's own or one already in the db) replaces it.
+The card says "Taken while you were away" until the reader acts, then "Kept" (they picked the same option) or
+"Changed". The summary and "Copy all my answers" tag the line: "taken by <by> while you were away", "kept <by>'s
+pick", or "changed from <by>'s pick: <option name>". The seed becomes a saved record only when the reader picks
+or types a note; that record carries `taken` (the taken option id), so `collect` can tell a change from a keep.

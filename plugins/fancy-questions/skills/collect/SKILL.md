@@ -22,9 +22,15 @@ conversation). Data dir: the one whose `state.md` names this URL; otherwise `wal
    user pastes that text.
    **Pasted text:** the "Copy all my answers" text is one line per question,
    `<n>[part letter]. <short> [<tickets>]: <option name | not answered>[. Ticked: a, b][. Note: ...]`, after a
-   title line and before a `Page: <slug>` line. Match each line to a card by number and `short`, the option by
+   title line and before a `Page: <slug>` line.
+   After the option name a line may carry a tag in parentheses: `(taken by <by> while you were away)`, `(kept <by>’s pick)` or
+   `(changed from <by>’s pick: <option name>)`; it is not part of the name. Match each line to a card by number and `short`, the option by
    its name, and continue from step 2 with `source: pasted` on those answers. Never write pasted answers into
    the artifact's db.
+   **Pre-answered questions:** a card or part with `taken` and no db record is "kept, not reviewed": the reader
+   left the agent's pick standing. Count it as answered with the taken option, list it under Decided with
+   `source: taken`, and say "not reviewed". A record with a `taken` field whose `optionId` differs from it is a
+   change: add the note "changed from <taken option name>".
 2. **Match them to the cards.** If the data dir exists, read `page.json` and `cards/*.json` (not the built
    page) and list, per card and part, in card order: the answer, or "not answered". Records whose `qid` is in
    no card (an old id) go in a short "unknown ids" list at the end. If the data dir is gone, use the

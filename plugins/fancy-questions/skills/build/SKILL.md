@@ -97,6 +97,19 @@ as Editor while the page has no share link (an outside Editor holds `admin` only
   every part is answered.
 - "Tick some" options (`picks`) need `min` ≥ 1 unless an empty list is a valid answer.
 
+## Away-mode review pages
+
+When the user was away and decisions were taken for them, build one walkthrough from those decisions. Each
+card's `taken` is the option that was taken: `by` says who took it, `why` is one line. The questions still open
+or held are normal cards, in a second section ("Waiting on you"). The reader keeps or flips each pick, and
+answers the rest. See `examples/morning-review`.
+
+## Sample and public pages
+
+A page shared publicly cannot save answers for its viewers. Set `demo: true` (or a note string) so it keeps
+answers in the browser and says so, with no red "NOT reaching" banner. Use invented data. Never use `demo` for
+a real round: the answers would go nowhere.
+
 ## Handing off
 
 The data files are the state. If context runs high, write `<dir>/state.md` (what is done, the URL, what is
