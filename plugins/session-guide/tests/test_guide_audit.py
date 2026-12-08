@@ -518,9 +518,14 @@ class UnlandedTest(AuditCase):
         head = ["Scope: acme/widgets", "", "## Results for you"] + self.RESULTS_HEAD + list(rows)
         self.make(head=head, open_=kw.pop("open_", []), **kw)
 
-    def satisfied(self, name, link, days_ago=1, answer="satisfied"):
-        return "| %s | %s | %s | %s | %s %s |" % (name, link, stamp(days_ago * 24 + 1), stamp(days_ago * 24),
-                                                  answer, stamp(days_ago * 24 - 1 if days_ago else 0))
+    def satisfied(self, name, link, days_ago=1, answer="satisfied", now=None):
+        return "| %s | %s | %s | %s | %s %s |" % (name, link, stamp(days_ago * 24 + 1, now), stamp(days_ago * 24, now),
+                                                  answer, stamp(days_ago * 24 - 1 if days_ago else 0, now))
+
+    def satisfied_now(self, name, link):
+        """A row satisfied just now by the real clock: ga.run and ga.main read time.time(), not NOW, and drop rows
+        older than UNLANDED_DAYS, so a row stamped from NOW stops counting two weeks after NOW."""
+        return self.satisfied(name, link, days_ago=0, now=time.time())
 
     def audit_cli(self):
         out = io.StringIO()
@@ -581,7 +586,7 @@ class UnlandedTest(AuditCase):
         for n in range(70, 76):
             self.gh[n] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
         self.gh[76] = {"state": "OPEN", "mergedAt": None}
-        self.results(*[self.satisfied("page %d" % n, "PR #%d" % n, days_ago=0) for n in range(70, 77)])
+        self.results(*[self.satisfied_now("page %d" % n, "PR #%d" % n) for n in range(70, 77)])
         with mock.patch.object(ga, "UNLANDED_LOOKUPS", 3):
             counts = [ga.run(self.ledger)["counts"]["unlanded"] for _ in range(3)]
         self.assertEqual((counts[0], counts[-1]), (0, 1))
@@ -593,13 +598,13 @@ class UnlandedTest(AuditCase):
     def test_only_a_fully_checked_pr_merge_is_remembered(self):
         """A branch can get a new PR, and a deliverable with a reference the lookups did not reach is not settled."""
         self.branches["guide/lot-page"] = {"state": "MERGED"}
-        self.results(self.satisfied("lot page", "branch guide/lot-page", days_ago=0))
+        self.results(self.satisfied_now("lot page", "branch guide/lot-page"))
         self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 0)
         self.branches["guide/lot-page"] = {"state": "OPEN"}
         self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
         self.gh[75] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
         self.gh[76] = {"state": "OPEN", "mergedAt": None}
-        self.results(self.satisfied("page", "PR #75 merged, follow-up PR #76", days_ago=0))
+        self.results(self.satisfied_now("page", "PR #75 merged, follow-up PR #76"))
         with mock.patch.object(ga, "UNLANDED_LOOKUPS", 1):
             self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 0)  # #76 was not reached
         self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
@@ -607,7 +612,7 @@ class UnlandedTest(AuditCase):
     def test_seven_flagged_rows_all_get_asked_over_the_rounds(self):
         for n in range(70, 77):
             self.gh[n] = {"state": "OPEN", "mergedAt": None}
-        self.results(*[self.satisfied("page %d" % n, "PR #%d" % n, days_ago=0) for n in range(70, 77)])
+        self.results(*[self.satisfied_now("page %d" % n, "PR #%d" % n) for n in range(70, 77)])
         ga.run(self.ledger)
         self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 7)
         self.gh[76] = {"state": "MERGED", "mergedAt": "2026-11-18T10:00:00Z"}
@@ -619,7 +624,7 @@ class UnlandedTest(AuditCase):
 
     def test_a_flagged_row_the_lookups_did_not_reach_stays_flagged(self):
         self.gh[70] = {"state": "OPEN", "mergedAt": None}
-        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        self.results(self.satisfied_now("lot page", "PR #70"))
         self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
         with mock.patch.object(ga, "UNLANDED_LOOKUPS", 0):
             self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
@@ -664,15 +669,15 @@ class UnlandedTest(AuditCase):
 
     def test_a_quick_audit_keeps_the_last_full_audits_rows_until_an_open_row_covers_them(self):
         self.gh[70] = {"state": "OPEN", "mergedAt": None}
-        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        self.results(self.satisfied_now("lot page", "PR #70"))
         self.assertEqual(ga.run(self.ledger)["counts"]["unlanded"], 1)
         self.assertEqual(ga.run(self.ledger, full=False)["counts"]["unlanded"], 1)
-        self.results(self.satisfied("lot page", "PR #70", days_ago=0), open_=["| land lot page: merge #70 | lead [3fa9c1] | ASK |"])
+        self.results(self.satisfied_now("lot page", "PR #70"), open_=["| land lot page: merge #70 | lead [3fa9c1] | ASK |"])
         self.assertEqual(ga.run(self.ledger, full=False)["counts"]["unlanded"], 0)
 
     def test_set_done_hides_a_row_and_the_hook_and_summary_name_it(self):
         self.gh[70] = {"state": "OPEN", "mergedAt": None}
-        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        self.results(self.satisfied_now("lot page", "PR #70"))
         found = ga.run(self.ledger)
         self.assertIn("1 satisfied deliverable(s) not landed", ga.summary(found))
         self.assertIn("satisfied with are not landed", ga.hook_context(self.ledger))
@@ -682,7 +687,7 @@ class UnlandedTest(AuditCase):
 
     def test_cli_unlanded_prints_only_those_rows(self):
         self.gh[70] = {"state": "OPEN", "mergedAt": None}
-        self.results(self.satisfied("lot page", "PR #70", days_ago=0))
+        self.results(self.satisfied_now("lot page", "PR #70"))
         out = self.audit_cli()
         self.assertIn("satisfied, not landed: 'lot page'", out)
         self.assertNotIn("AUDIT", out)

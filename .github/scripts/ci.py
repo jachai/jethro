@@ -6,6 +6,7 @@
   ci.py version-check BASE      fail when a changed plugin's plugin.json version was not bumped
   ci.py release-check TAG       TAG is <plugin>--v<version>; check it against plugin.json and the script
   ci.py notes TAG               print that version's CHANGELOG section
+  ci.py validate [PATH]         claude plugin validate --strict on PATH (every plugin when empty), the bin/ warning allowed
 """
 import json
 import os
@@ -63,6 +64,10 @@ PLUGINS = {
     },
 }
 BUNDLE = "jethro"  # plugin.json only; no checks beyond the version bump
+# `claude plugin validate` warns that claude.ai refuses a plugin with files in bin/. Four plugins here are terminal tools
+# on purpose and run their bin/ script from hooks, monitors and users' permission rules (README, Install), so that one
+# warning is expected; every other warning and error still fails under --strict.
+BIN_WARNING = "claude.ai refuses a plugin with files in its bin/ folder"
 
 
 def git(*args):
@@ -174,6 +179,46 @@ def notes(tag):
     print(text)
 
 
+def issues(report):
+    """(kind, path, message) for every error and warning anywhere in a `claude plugin validate --json` report."""
+    found = []
+    if isinstance(report, dict):
+        for key, value in report.items():
+            if key in ("errors", "warnings") and isinstance(value, list):
+                found += [(key, i.get("path"), i.get("message", "")) for i in value if isinstance(i, dict)]
+            else:
+                found += issues(value)
+    elif isinstance(report, list):
+        for value in report:
+            found += issues(value)
+    return found
+
+
+def validate_one(path):
+    """None when `path` passes --strict but for the bin/ warning, else why it fails."""
+    subprocess.run(["claude", "plugin", "validate", path], check=False)  # the readable report, for the log
+    out = subprocess.run(["claude", "plugin", "validate", path, "--strict", "--json"], capture_output=True, text=True)
+    if out.returncode == 0:
+        return None
+    try:
+        found = issues(json.loads(out.stdout))
+    except ValueError:
+        return "no JSON report: " + (out.stderr or out.stdout).strip()[:500]
+    left = [i for i in found if not (i[0] == "warnings" and i[1] == "bin" and BIN_WARNING in i[2])]
+    if left:
+        return "; ".join("%s %s: %s" % i for i in left)
+    return None if found else "failed with no error or warning listed"
+
+
+def validate(path):
+    paths = [path] if path else ["plugins/%s" % n for n in all_plugins()]
+    bad = [(p, why) for p, why in ((p, validate_one(p)) for p in paths) if why]
+    for p, why in bad:
+        print("FAIL %s: %s" % (p, why))
+    if bad:
+        sys.exit("validate failed for: " + ", ".join(p for p, _ in bad))
+
+
 if __name__ == "__main__":
     cmd, arg = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
     if cmd == "changed":
@@ -186,5 +231,7 @@ if __name__ == "__main__":
         release_check(arg)
     elif cmd == "notes":
         notes(arg)
+    elif cmd == "validate":
+        validate(arg)
     else:
         sys.exit(__doc__)
