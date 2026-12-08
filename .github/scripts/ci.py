@@ -211,7 +211,8 @@ def validate_one(path):
 
 
 def validate(path):
-    paths = [path] if path else ["plugins/%s" % n for n in all_plugins()]
+    # every folder, not all_plugins(): a folder whose plugin.json is missing must fail here, not be skipped
+    paths = [path] if path else sorted("plugins/" + d.name for d in (ROOT / "plugins").iterdir() if d.is_dir())
     bad = [(p, why) for p, why in ((p, validate_one(p)) for p in paths) if why]
     for p, why in bad:
         print("FAIL %s: %s" % (p, why))
