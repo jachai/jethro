@@ -334,6 +334,16 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
 .donecheck circle{fill:var(--yes-soft);stroke:currentColor;stroke-width:2}
 .donecheck path{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;animation:draw .45s ease .45s forwards}
 @keyframes draw{to{stroke-dashoffset:0}}
+.page-dates{max-width:760px;width:100%;margin:12px auto 0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.page-dates[hidden]{display:none}
+.takenline{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:var(--accent-soft);border-left:4px solid var(--accent);font-size:14px;line-height:1.45}
+.takenline .lbl{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin-bottom:2px}
+.takenline.kept{background:var(--yes-soft);border-left-color:var(--yes)}.takenline.kept .lbl{color:var(--yes)}
+.takenline.changed{background:var(--discuss-soft);border-left-color:var(--discuss)}.takenline.changed .lbl{color:var(--discuss)}
+.opt .tk{position:absolute;top:-10px;right:12px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:0 7px;border-radius:999px;background:var(--surface);border:1px solid var(--accent);color:var(--accent)}
+.opt .rec~.tk{right:auto;left:12px}
+.demonote{margin:12px 0 0;font-size:13px;color:var(--muted)}
+.badge.tkb{background:var(--accent-soft);color:var(--accent)}
 </style>
 
 <div class="shell">
@@ -345,6 +355,7 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
     </div>
   </header>
   <div class="nosave" id="nosave" role="alert" hidden><p id="nosavetxt"></p><button type="button" class="btn" data-copyall>Copy all my answers</button></div>
+  <!--QW_DATES-->
   <main id="stage" aria-live="polite"></main>
 </div>
 <div class="toast" id="toast" role="status"></div>

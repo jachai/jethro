@@ -25,7 +25,11 @@ Checks (stop a check at its first failure and move on):
 4. **Guards:** on a multi-part card, answering only part 1 then Next stays on the card and shows "still open";
    on a pick-some option with `min ≥ 1`, picking it with nothing ticked shows "Tick at least" and saves nothing.
    Undo these test picks afterwards (pick again to clear, or delete the record in check 5).
-5. **One save:** pick the recommended option on card 1; `#savetxt` shows "Saved …"; `ArtifactData list`
+5. **Demo pages** (`page.json` has `demo`): skip the db save below; instead check that a pick shows no red banner,
+   the top-bar pill says "Sample page", and a reload keeps the pick. **Taken questions** (`taken` on a card): they open
+   already answered with a "Taken while you were away" line; picking another option shows "Changed", picking the taken
+   one again shows "Kept".
+   **One save:** pick the recommended option on card 1; `#savetxt` shows "Saved …"; `ArtifactData list`
    collection `answers` shows the doc (id = the question id); delete it with `ArtifactData delete` using that
    doc's version as `if_version`; reload: card 1 shows unanswered (clear `localStorage` keys `qw-<slug>-*` too).
    Delete every record you created; the page must have zero test records when you finish.

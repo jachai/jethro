@@ -7,6 +7,34 @@ options plus free text, answers saved in the artifact's shared db, a summary to 
 The page is a shipped template. A session writes only question data (`cards/*.json`), and `qw build`
 checks it and produces the page.
 
+## What it looks like
+
+The bundled `morning-review` example (an invented bookshop): the review a [session-guide](../session-guide)
+guide hands you after away mode. Four cards were answered for you overnight, each with its pick already made
+("Taken while you were away": keep it or flip it). Four were held because only you can answer them.
+**[Open the live sample](https://claude.ai/artifact/L9sKTSXq7oWjWugr1Qg1K1)**: it is a `demo` page, so your
+picks stay in your browser.
+
+<img src="docs/screenshots/walkthrough.gif" width="640" alt="Animated walkthrough: the opening screen with 4 taken and 4 waiting, a taken card kept, another flipped with a note, a tick-some card, a money question in dark mode, a two-part refund question and the summary">
+
+| The opening | A card taken while you were away | The summary, ready to copy |
+|---|---|---|
+| <img src="docs/screenshots/opening.png" width="260" alt="Opening: Dana, 4 questions left, with counts for taken and waiting cards and the list of eight"> | <img src="docs/screenshots/taken.png" width="260" alt="A pre-answered card: the recommendation, a before and after visual, the Taken while you were away line and the taken option selected"> | <img src="docs/screenshots/summary.png" width="260" alt="Summary: every answer with kept, changed or taken tags, and the copy-all text"> |
+
+More stills: [a flipped pick in dark mode](docs/screenshots/changed.png), [a blocking money question](docs/screenshots/waiting.png),
+[a two-part card at phone width](docs/screenshots/phone-parts.png). `python3 scripts/dev/screenshots.py` rebuilds
+them all from the example (needs Node, Google Chrome and ffmpeg).
+
+### What a page can carry
+
+- **Interview wrap-up**: questions gathered from several sessions in one page, grouped in sections, the urgent
+  ones first, each with the recommendation, today vs after, a worked example and a visual (11 kinds).
+- **Away-mode decisions**: `taken` on a card pre-answers it with the option an agent took. The reader sees who took
+  it and why, and keeps or flips it; `collect` reports kept, changed and untouched picks.
+- **Multi-part and tick-some questions**: `parts` for questions that only make sense together, `picks` for "which of
+  these".
+- **Sample pages**: `demo: true` keeps answers in the reader's browser, for a page you share publicly.
+
 ## Install
 
 ```
@@ -16,8 +44,6 @@ checks it and produces the page.
 
 fancy-questions is part of the [jethro](../../README.md) suite. Installed it earlier as
 `fancy-questions@fancy-questions`? Uninstall that first, then install `fancy-questions@jethro`.
-While the jethro repo is private, the clone uses your own git credentials: run `gh auth login` and
-`gh auth setup-git` (or use SSH). `GITHUB_TOKEN` alone is not enough.
 
 ## Use
 
@@ -39,7 +65,8 @@ bin/qw build walkthrough/my-round   # check + write walkthrough/my-round/index.h
 
 - Data contract: `skills/build/reference/schema.md` (enforced by `scripts/lint.mjs`).
 - Visual kinds with one example each: `skills/build/reference/visuals.md`.
-- Examples: `skills/build/examples/minimal` (2 cards) and `synthetic-30` (30 cards, every visual kind).
+- Examples: `skills/build/examples/minimal` (2 cards), `morning-review` (8 cards: away mode, a demo page) and
+  `synthetic-30` (30 cards, every visual kind).
 - Limits: 40 cards per page (split into rounds), 150 KB page warning.
 
 ## Develop

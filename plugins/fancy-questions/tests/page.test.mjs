@@ -8,6 +8,7 @@ import { build } from '../scripts/qw.mjs';
 import { load, check } from '../scripts/lint.mjs';
 const root = new URL('..', import.meta.url).pathname;
 const { app } = build(join(root, 'skills/build/examples/minimal'));
+const mr = build(join(root, 'skills/build/examples/morning-review'));
 
 function el() {
   const cls = new Set();
@@ -21,8 +22,9 @@ function el() {
 
 // db: {mode: 'null' | 'listenerError' | 'refuse' | 'ok'}; can: true|false|null
 // reduce: prefers-reduced-motion (true by default, so motion tests opt in); sound: the remembered 'qw-sound-v1' value
-async function run({ db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
-  const els = {}, handlers = {}, writes = [], clip = [], ls = {};
+async function run({ src = app, db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
+  const els = {}, handlers = {}, writes = [], clip = [], ls = {}, uses = [];
+  els.nosave = Object.assign(el(), { hidden: true }); // hidden in the real template
   const document = {
     getElementById: id => (els[id] ||= el()), createElement: () => el(), activeElement: null, title: '',
     addEventListener: (t, fn) => { (handlers[t] ||= []).push(fn); },
@@ -40,13 +42,13 @@ async function run({ db = 'ok', can = null, stored = null, docs = [], reduce = t
     document, window: { scrollTo() {} }, navigator: { clipboard: { writeText: async t => { clip.push(t); } } },
     localStorage: { getItem: k => (k === 'qw-sound-v1' ? sound : stored && /answers/.test(k) ? JSON.stringify(stored) : null), setItem: (k, v) => { ls[k] = v; } }, matchMedia: () => ({ matches: reduce }),
     requestAnimationFrame: f => f(), performance: { now: () => 0 }, setTimeout, clearTimeout, console: { warn() {} },
-    claude: { use: async n => n === 'db' ? (db === 'null' ? null : store) : n === 'user' ? user : null },
+    claude: { use: async n => (uses.push(n), 0) || n === 'db' ? (db === 'null' ? null : store) : n === 'user' ? user : null },
     __QW_TEST__: T,
   };
   ctx.globalThis = ctx;
-  vm.runInNewContext(app, ctx);
+  vm.runInNewContext(src, ctx);
   await new Promise(r => setTimeout(r, 20));
-  return { els, T: T.api, writes, clip, handlers, document, ls,
+  return { els, T: T.api, writes, uses, clip, handlers, document, ls,
     banner: () => !els.nosave.hidden, text: () => els.nosavetxt.innerHTML, toast: () => els.toast.textContent, save: () => els.savetxt.textContent,
     click: async () => { handlers.click.forEach(h => h({ target: { closest: () => ({}) }, preventDefault() {} })); await new Promise(r => setTimeout(r, 5)); } };
 }
@@ -229,4 +231,51 @@ test('summary: each ticket id is one unit, and a phone row stacks the question u
   assert.match(phone, /\.sum td:nth-child\(2\)\{grid-row:2;grid-column:1\/-1\}/);
   assert.match(phone, /\.sum td,[^{]*\{[^}]*min-width:0;max-width:none/);
   assert.doesNotMatch(phone, /\.sum [^{]*\{[^}]*min-width:[1-9]/, 'a fixed minimum width is what pushed the table off the screen');
+});
+
+// v0.3.0: sample pages and pre-answered (taken) questions, on the morning-review example
+const tick = () => new Promise(r => setTimeout(r, 10));
+test('demo page: never touches the db, no banner, answers stay in this browser', async () => {
+  const p = await run({ src: mr.app, db: 'null' });
+  assert.deepEqual(p.uses, [], 'claude.use is never called');
+  assert.equal(p.banner(), false); assert.equal(p.T.broken.size, 0);
+  assert.match(p.save(), /Sample page/);
+  p.T.go(5); p.T.pick(0, 0); await tick();
+  assert.equal(p.banner(), false); assert.equal(p.writes.length, 0);
+  assert.equal(JSON.parse(p.ls[Object.keys(p.ls).find(k => /answers/.test(k))])['free-shipping'].optionId, 'before');
+});
+test('taken question starts answered as an in-memory seed, never written to this browser', async () => {
+  const p = await run({ src: mr.app });
+  const a = p.T.state().answers['menu-icon'];
+  assert.equal(a.seed, true); assert.equal(a.optionId, 'hamburger'); assert.equal(a.at, '');
+  assert.equal(p.T.state().answers['free-shipping'], undefined, 'an untaken question starts open');
+  p.T.go(5); p.T.pick(0, 0); await tick();
+  const saved = JSON.parse(p.ls[Object.keys(p.ls).find(k => /answers/.test(k))]);
+  assert.equal(saved['menu-icon'], undefined, 'the seed is filtered out'); assert.ok(saved['free-shipping']);
+});
+test('taken tag: untouched, changed, then kept; the copy text carries it', async () => {
+  const p = await run({ src: mr.app });
+  assert.match(p.T.answersText().split('\n')[1], /^1\. .*: .*\(taken by the guide while you were away\)/);
+  p.T.go(1); p.T.pick(1, 0); await tick();
+  assert.equal(p.T.state().answers['menu-icon'].seed, undefined);
+  assert.match(p.T.answersText(), /\(changed from the guide’s pick: [^)]+\)/);
+  p.T.pick(0, 0); await tick();
+  assert.match(p.T.answersText(), /\(kept the guide’s pick\)/);
+  assert.match(p.T.takenHTML({ taken: { optionId: 'a', by: 'the guide' }, options: [{ id: 'a', name: 'A' }] }, { optionId: 'a' }), /Kept/);
+});
+test('a saved record of a taken question carries taken and no seed', async () => {
+  const p = await run({ src: mr.app, db: 'ok' });
+  p.T.go(1); p.T.pick(1, 0); await tick();
+  assert.equal(p.writes.length, 0, 'demo page: nothing is written');
+  const live = await run({ src: mr.app.replace('"demo":', '"x-demo":'), db: 'ok', can: true });
+  live.T.go(1); live.T.pick(1, 0); await tick();
+  assert.equal(live.writes.length, 1);
+  const r = live.writes[0][1];
+  assert.equal(r.taken, 'hamburger'); assert.ok(!('seed' in r)); assert.equal(r.optionId, 'tabbar');
+});
+test('a db record for a taken question replaces the seed', async () => {
+  const live = mr.app.replace('"demo":', '"x-demo":');
+  const p = await run({ src: live, can: true, docs: [{ qid: 'menu-icon', optionId: 'tabbar', taken: 'hamburger', at: '2026-12-09T08:00:00Z' }] });
+  const a = p.T.state().answers['menu-icon'];
+  assert.equal(a.optionId, 'tabbar'); assert.ok(!a.seed);
 });

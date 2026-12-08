@@ -1,0 +1,283 @@
+[
+ {
+  "id": "free-shipping",
+  "section": "open",
+  "short": "Free shipping: before or after the coupon",
+  "badge": "Blocks checkout",
+  "urgent": true,
+  "question": "Free shipping starts at $50. Does a coupon that takes the cart under $50 cost the customer their free shipping?",
+  "recommend": "No. Check the $50 line against the price before the coupon, so a coupon never makes shipping cost more.",
+  "today": "The line is checked after the coupon: a $5 coupon on a $50 cart adds $4.99 shipping, so the coupon saves the customer one cent.",
+  "after": "The same cart ships free and the customer pays $45 plus tax.",
+  "example": "A $50 cart with a $5 coupon: today the total is $45 + $4.99 shipping = $49.99 before tax, one cent less than using no coupon.",
+  "facts": [
+   {
+    "text": "$4.99 standard shipping and the $50 line: from the checkout settings the checkout worker read",
+    "verified": true
+   }
+  ],
+  "visual": {
+   "kind": "bars",
+   "rows": [
+    {
+     "label": "No coupon",
+     "value": 50,
+     "text": "$50.00"
+    },
+    {
+     "label": "Coupon, today",
+     "value": 49.99,
+     "text": "$49.99",
+     "tone": "no"
+    },
+    {
+     "label": "Coupon, after",
+     "value": 45,
+     "text": "$45.00",
+     "tone": "yes"
+    }
+   ]
+  },
+  "options": [
+   {
+    "id": "before",
+    "tone": "yes",
+    "recommended": true,
+    "name": "Check $50 before the coupon",
+    "sub": "A coupon never costs free shipping, and it always saves the customer its full amount."
+   },
+   {
+    "id": "after",
+    "tone": "no",
+    "name": "Keep checking after the coupon",
+    "sub": "No change; some coupon orders cost the customer almost as much as no coupon."
+   },
+   {
+    "tone": "discuss"
+   }
+  ]
+ },
+ {
+  "id": "refund",
+  "section": "open",
+  "short": "Refunds on coupon orders",
+  "question": "A customer returns one of two books from a coupon order. How much do we refund for that book?",
+  "recommend": "What they actually paid for it: spread the coupon over the books by price, and refund that book's share.",
+  "example": "Books at $30 and $20 with a $5 coupon: the $30 book carries $3 of the coupon, so its refund is $27.",
+  "facts": [
+   {
+    "text": "Prices and coupon are an invented example; no real order was read",
+    "verified": false
+   }
+  ],
+  "visual": {
+   "kind": "split",
+   "parts": [
+    {
+     "label": "book A paid",
+     "value": 27,
+     "text": "$27",
+     "tone": "yes"
+    },
+    {
+     "label": "book B paid",
+     "value": 18,
+     "text": "$18"
+    },
+    {
+     "label": "coupon",
+     "value": 5,
+     "text": "$5",
+     "tone": "muted"
+    }
+   ]
+  },
+  "options": [
+   {
+    "id": "paid",
+    "tone": "yes",
+    "recommended": true,
+    "name": "Refund what they paid ($27)",
+    "sub": "The coupon is spread by price. Refunds never exceed what was charged."
+   },
+   {
+    "id": "list",
+    "tone": "neutral",
+    "name": "Refund the list price ($30)",
+    "sub": "Simpler to explain; the shop loses the coupon twice on returns."
+   },
+   {
+    "tone": "discuss"
+   }
+  ],
+  "parts": [
+   {
+    "id": "refund-shipping",
+    "question": "If the return takes the order under the $50 free-shipping line, do we take the shipping back out of the refund?",
+    "recommend": "No. Shipping was free when they ordered; it stays free.",
+    "visual": {
+     "kind": "tree",
+     "root": {
+      "ask": "Order now under $50?",
+      "branches": [
+       {
+        "when": "no",
+        "then": {
+         "label": "Refund the book",
+         "tone": "yes"
+        }
+       },
+       {
+        "when": "yes",
+        "then": {
+         "ask": "Charge shipping back?",
+         "branches": [
+          {
+           "when": "recommended",
+           "then": {
+            "label": "No, refund the book in full",
+            "tone": "yes"
+           }
+          },
+          {
+           "when": "other",
+           "then": {
+            "label": "Refund minus $4.99",
+            "tone": "no"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "keep-free",
+      "tone": "yes",
+      "recommended": true,
+      "name": "Shipping stays free",
+      "sub": "The refund is the book's paid price, nothing taken off."
+     },
+     {
+      "id": "claw",
+      "tone": "no",
+      "name": "Take $4.99 off the refund",
+      "sub": "Matches the shipping rule; customers tend to read it as a fee."
+     },
+     {
+      "tone": "discuss"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "merge-order",
+  "section": "open",
+  "short": "Merge order for 2.4",
+  "urgent": true,
+  "badge": "Blocks the release",
+  "question": "Search is green and ready; checkout waits on the free-shipping answer. Merge search now, or hold it so both ship together?",
+  "recommend": "Merge search today. It does not touch checkout, and it gets a day on staging before the release.",
+  "visual": {
+   "kind": "steps",
+   "items": [
+    {
+     "when": "Today",
+     "label": "Merge search (#211)",
+     "note": "green, both reviews clean",
+     "tone": "yes"
+    },
+    {
+     "when": "Today",
+     "label": "You answer card 5",
+     "tone": "discuss"
+    },
+    {
+     "when": "Tomorrow",
+     "label": "Merge checkout (#214)",
+     "note": "after the fix"
+    },
+    {
+     "when": "Thursday",
+     "label": "Release 2.4",
+     "tone": "yes"
+    }
+   ]
+  },
+  "options": [
+   {
+    "id": "search-now",
+    "tone": "yes",
+    "recommended": true,
+    "name": "Merge search now",
+    "sub": "A day of staging for search; checkout follows once card 5 is answered."
+   },
+   {
+    "id": "together",
+    "tone": "neutral",
+    "name": "Hold both, merge together",
+    "sub": "One merge, one staging day for both; search waits a day."
+   },
+   {
+    "tone": "discuss"
+   }
+  ]
+ },
+ {
+  "id": "publish-notes",
+  "section": "open",
+  "short": "Publishing the notes",
+  "question": "The guide held publishing the release notes for you. Send them with the release on Thursday?",
+  "recommend": "Yes: post them in the app with the release and email subscribers at 9:00 the next morning, when the last three releases got the most opens.",
+  "example": "Email opens on the last three notes: 1,840, 2,010 and 2,260, all for emails sent at 9:00.",
+  "facts": [
+   {
+    "text": "Open counts: from the newsletter dashboard, read by the release-notes worker",
+    "verified": true
+   }
+  ],
+  "visual": {
+   "kind": "bars",
+   "rows": [
+    {
+     "label": "2.1 notes",
+     "value": 1840,
+     "text": "1,840 opens",
+     "tone": "muted"
+    },
+    {
+     "label": "2.2 notes",
+     "value": 2010,
+     "text": "2,010 opens",
+     "tone": "muted"
+    },
+    {
+     "label": "2.3 notes",
+     "value": 2260,
+     "text": "2,260 opens"
+    }
+   ]
+  },
+  "options": [
+   {
+    "id": "with-release",
+    "tone": "yes",
+    "recommended": true,
+    "name": "In the app Thursday, email Friday 9:00",
+    "sub": "The same timing as the last three releases."
+   },
+   {
+    "id": "wait",
+    "tone": "neutral",
+    "name": "Wait a week",
+    "sub": "Publish after the first week of 2.4 in use, with any fixes folded in."
+   },
+   {
+    "tone": "discuss"
+   }
+  ]
+ }
+]

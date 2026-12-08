@@ -118,6 +118,11 @@ $ bin/qw stats skills/build/examples/minimal
 2 cards (+1 parts), about 2 min, 1 urgent · visuals bars 1, tree 1, beforeAfter 1
 ```
 
+The review a guide hands you after away mode: four cards it answered overnight (keep or flip each pick) and four
+held for you ([live sample](https://claude.ai/artifact/L9sKTSXq7oWjWugr1Qg1K1), invented data):
+
+<img src="plugins/fancy-questions/docs/screenshots/walkthrough.gif" width="640" alt="Animated walkthrough of a fancy-questions page: taken cards kept or flipped, open questions answered, then the summary">
+
 More: [plugins/fancy-questions/README.md](plugins/fancy-questions/README.md)
 
 ## Install

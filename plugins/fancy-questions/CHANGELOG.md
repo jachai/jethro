@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0] - 2026-12-08
+- Sample pages: `page.demo` (`true` or a note up to 200 characters). The page never calls the answer store,
+  answers stay in this browser, the save pill says "Sample page", and the opening shows the note. The summary says
+  the answers stay here. Fix: a demo page no longer shows the red "NOT reaching" banner.
+- Pre-answered questions: `taken: {optionId, by?, why?, picks?}` on a card or part, for a pick made while the
+  reader was away. It starts answered (in this browser only, never saved until the reader acts); the card says
+  "Taken while you were away", then "Kept" or "Changed"; the opening list gets a "taken" badge and a count; the
+  summary and the copy text tag each line. A saved record carries `taken`. `collect` reads an untouched taken
+  question as "kept, not reviewed".
+- Dates: `page.dates {created, modified, tz?}`; `qw build` writes "Created … · Last modified …" on the opening
+  screen. Lint checks both are ISO with an offset and created is not after modified.
+- New example `morning-review` (8 cards, a demo page with dates and four taken cards, one with picks), the
+  screenshot script `scripts/dev/screenshots.py`, and the `docs/screenshots` images used in the README.
+
 ## [0.2.3] - 2026-11-22
 - Phone width, summary: the table no longer runs off the screen when cards carry ticket ids. Below 560px a row
   shows the id and the answer on one line with the question under them, and an id breaks only when it is wider
