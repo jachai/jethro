@@ -17,7 +17,13 @@ const broken = new Set();
 const AUTHOR = PAGE.author || PAGE.discussWith || 'the person who sent you this page';
 const LS = 'qw-' + PAGE.slug + '-answers-v1', LSPOS = 'qw-' + PAGE.slug + '-pos-v1';
 try{ const raw=localStorage.getItem(LS); if(raw) Object.assign(answers, JSON.parse(raw)); const p=parseInt(localStorage.getItem(LSPOS)||'0',10); if(p>=0&&p<=TOTAL+1) idx=p; }catch(e){}
-function persistLocal(){ try{ localStorage.setItem(LS, JSON.stringify(answers)); localStorage.setItem(LSPOS,String(idx)); }catch(e){} }
+/* A sample page (page.demo): no answer store, answers stay in this browser, and nothing says they failed to send. */
+const DEMO = !!PAGE.demo;
+/* Pre-answered questions (q.taken, e.g. picked by an agent while the reader was away) start answered with that
+   option. The seed has no `at` and stays in this browser only, so the reader's own pick or any saved record wins. */
+Q.forEach(c=>parts(c).forEach((q,p)=>{ if(!q.taken||answers[q.id]) return; const o=q.options.find(x=>x.id===q.taken.optionId); if(!o) return;
+  answers[q.id]=Object.assign(rec(c,q,p), {optionId:o.id, choice:o.tone, label:o.name, picks:(q.taken.picks||[]).slice(), seed:true}); }));
+function persistLocal(){ try{ const keep={}; Object.keys(answers).forEach(k=>{ if(!answers[k].seed) keep[k]=answers[k]; }); localStorage.setItem(LS, JSON.stringify(keep)); localStorage.setItem(LSPOS,String(idx)); }catch(e){} }
 
 const $ = id => document.getElementById(id);
 const nosave=$('nosave'), nosaveTxt=$('nosavetxt'), stage=$('stage'), bar=$('bar'), fill=$('fill'), chips=$('chips'), saveEl=$('save'), saveTxt=$('savetxt'), toastEl=$('toast');
@@ -50,6 +56,26 @@ const isDone = q => parts(q).every(done1);
 const anyDone = q => parts(q).some(done1);
 const answered = () => Q.filter(isDone).length;
 const optOf = (q, a) => a && a.optionId ? q.options.find(o => o.id === a.optionId) : null;
+/* Pre-answered questions: 'taken' (the seed, untouched), 'kept' (the reader confirmed it), 'changed' (another pick or none). */
+const takenState = (q, a) => !q.taken ? '' : a && a.seed ? 'taken' : a && a.optionId===q.taken.optionId ? 'kept' : 'changed';
+const takenBy = q => q.taken.by || 'Claude';
+const takenOpt = q => q.options.find(o => o.id === q.taken.optionId);
+const hasSeed = c => parts(c).some(x => answers[x.id] && answers[x.id].seed);
+function takenHTML(q, a){
+  const st=takenState(q, a); if(!st) return '';
+  const by=esc(takenBy(q)), By=by.charAt(0).toUpperCase()+by.slice(1), nm='“'+esc(takenOpt(q).name)+'”', why=q.taken.why?String(q.taken.why).trim():'';
+  const txt = st==='taken' ? `${By} picked ${nm}${why?': '+esc(why)+(/[.!?]$/.test(why)?'':'.'):'.'} Keep it, or pick another below.`
+    : st==='kept' ? `You kept ${by}’s pick, ${nm}.`
+    : `${By} had picked ${nm}. ${a&&a.optionId?'Your answer replaces it.':'Pick an answer below.'}`;
+  return `<p class="takenline ${st}" data-taken><span class="lbl">${{taken:'Taken while you were away', kept:'Kept', changed:'Changed'}[st]}</span>${txt}</p>`;
+}
+function paintTaken(pe, q){ if(!q.taken||!pe) return; const t=pe.querySelector('[data-taken]'); if(t) t.outerHTML=takenHTML(q, answers[q.id]); }
+/* One plain-text tag for the summary and the copied text. */
+function takenTag(q, a){
+  const st=takenState(q, a); if(!st) return '';
+  const by=takenBy(q), nm=takenOpt(q).name;
+  return st==='taken' ? `taken by ${by} while you were away` : st==='kept' ? `kept ${by}’s pick` : `changed from ${by}’s pick: ${nm}`;
+}
 const secName = k => (SECTIONS.find(s => s.id === k) || {label: k}).label;
 const ext = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
 
@@ -106,6 +132,7 @@ function render(dir){
   stage.appendChild(el);
   requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('ready')));
   wire(el); bar.hidden = idx===0; updateBar(); persistLocal();
+  const dt=$('dates'); if(dt) dt.hidden = idx!==0;
   countUp(el);
   if(idx>TOTAL) fillSummary(el);
   window.scrollTo({top:0,behavior:'smooth'});
@@ -131,18 +158,20 @@ function openingHTML(){
   const lr=PAGE.lastRound;
   const head = PAGE.heading || `${PAGE.audience?esc(PAGE.audience)+', ':''}${left?plural(left,'question')+(done?' left':''):'all done'}.${left?' About '+plural(minutes(left),'minute')+'.':''}`;
   const stats=(PAGE.stats||[]).map(s=>`<div class="stat"><span class="big num cu">${+s.value}</span><span class="what">${esc(s.what)}</span><span class="how">${esc(s.how||'')}</span></div>`).join('');
-  const total=lr&&lr.decided?lr.decided+TOTAL:0;
+  const total=lr&&lr.decided?lr.decided+TOTAL:0, seeded=Q.filter(hasSeed).length;
   return `
   <div class="eyebrow"><span class="tick">${esc(PAGE.eyebrow||PAGE.title)}</span>${lr&&lr.url?`<span>·</span>${ext(lr.url, esc(lr.label||'last round'))}`:''}</div>
   <h1>${head}</h1>
   ${PAGE.lead?`<p class="lead">${esc(PAGE.lead)}</p>`:''}
+  ${DEMO?`<p class="demonote">${esc(typeof PAGE.demo==='string'?PAGE.demo:'A sample page with invented data. Your picks stay in this browser and go nowhere.')}</p>`:''}
   ${compact?'':`<div class="stats">${stats}
     <div class="stat you"><span class="big num cu">${left}</span><span class="what">need your answer</span><span class="how">${done?`<b>${done} done</b>`:''}${done&&urgent?' · ':''}${urgent?plural(urgent,'urgent one'):''}</span></div>
+    ${seeded?`<div class="stat taken"><span class="big num cu">${seeded}</span><span class="what">taken while you were away</span><span class="how">they stand unless you change one</span></div>`:''}
   </div>`}
   ${total?`<div class="split" aria-hidden="true"><i class="done" style="--w:${(lr.decided/total*100).toFixed(1)}%"></i><i class="you" style="--w:${(TOTAL/total*100).toFixed(1)}%"></i></div>
   <div class="legend"><span><b>${lr.decided}</b> ${esc(lr.decidedLabel||'decided')}</span><span><b>${TOTAL}</b> for you</span></div>`:''}
   ${compact?'':`<ol class="cards7">
-    ${Q.map((q,i)=>{const d=isDone(q); return `<li class="${d?'done':''}" style="animation-delay:${Math.min(.6+i*.08,2)}s" data-go="${i+1}" tabindex="0" role="link"><span class="n">${d?'✓':i+1}</span><span>${SECTIONS.length>1?`<b>${esc(secName(q.section))}:</b> `:''}${esc(q.short)}${q.parts&&q.parts.length?` <span class="num" style="font-size:12px;color:var(--muted)">(${q.parts.length+1} parts)</span>`:''}${q.badge?` <span class="badge">${esc(q.badge)}</span>`:''}</span></li>`;}).join('')}
+    ${Q.map((q,i)=>{const d=isDone(q); return `<li class="${d?'done':''}" style="animation-delay:${Math.min(.6+i*.08,2)}s" data-go="${i+1}" tabindex="0" role="link"><span class="n">${d?'✓':i+1}</span><span>${SECTIONS.length>1?`<b>${esc(secName(q.section))}:</b> `:''}${esc(q.short)}${q.parts&&q.parts.length?` <span class="num" style="font-size:12px;color:var(--muted)">(${q.parts.length+1} parts)</span>`:''}${q.badge?` <span class="badge">${esc(q.badge)}</span>`:''}${hasSeed(q)?' <span class="badge tkb">taken</span>':''}</span></li>`;}).join('')}
   </ol>`}
   <p class="whyline">${esc(PAGE.whyline||'The recommended answer is marked on each screen. “Let’s discuss” parks a question for a call. The text box under each question is always there for your own words.')}</p>
   <div class="nav"><span class="hint" style="margin:0"><kbd>1</kbd>–<kbd>4</kbd> pick · <kbd>→</kbd> next · <kbd>←</kbd> back</span>
@@ -190,11 +219,12 @@ function blockHTML(q,p){
   ${q.today?`<p class="today"><span class="lbl">${esc(q.today.label||'Today')}</span>${esc(q.today.text)}</p>`:''}
   ${q.after?`<p class="today"><span class="lbl">${esc(q.after.label||'After')}</span>${esc(q.after.text)}</p>`:''}
   ${q.visual||q.example||facts.length||(q.links&&q.links.length)?`<figure class="figure">${visual(q.visual)}<figcaption>${q.example?`<span class="lbl">Worked example</span>${esc(q.example)}`:''}${facts.map(f=>`<span class="ex ph">${esc(f.text)}</span>`).join('')}${q.links&&q.links.length?`<span class="links">${q.links.map(l=>`<a class="hub" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} <span aria-hidden="true">↗</span></a>`).join('')}</span>`:''}</figcaption></figure>`:''}
+  ${takenHTML(q, a)}
   <div class="ask">Your call</div>
   <div class="opts n${q.options.length}" role="radiogroup" aria-label="Decision">
     ${q.options.map((o,i)=>{ const sel=a.optionId===o.id||pending[q.id]===i;
       return `<button class="opt ${esc(o.tone)}${sel?' sel':''}" role="radio" aria-checked="${sel}" data-opt="${i}" data-p="${p}">
-        ${o.recommended?'<span class="rec">Recommended</span>':''}
+        ${o.recommended?'<span class="rec">Recommended</span>':''}${q.taken&&q.taken.optionId===o.id?'<span class="tk">Taken</span>':''}
         <span class="head"><span class="key">${i+1}</span><span class="name">${esc(o.name)}</span>
           <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg></span>
         <span class="sub">${esc(o.sub)}</span>
@@ -212,10 +242,10 @@ function summaryHTML(){
   return `
   <div class="eyebrow"><span class="tick">Summary</span><span>·</span><span id="who">${done} of ${TOTAL} answered</span></div>
   <h1>${done===TOTAL?`<span class="donecheck" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg></span>All ${TOTAL} answered. Thank you.`:`${done} of ${TOTAL} answered.`}</h1>
-  <p class="lead">${broken.size?`Your answers are NOT reaching ${esc(AUTHOR)} yet. Copy them below and send them in Slack or email.`:done===TOTAL?esc(PAGE.thanks||'Everything is saved on this page.'):'Tap “answer” on a row to jump back to it. Everything picked so far is already saved.'}</p>
+  <p class="lead">${broken.size?`Your answers are NOT reaching ${esc(AUTHOR)} yet. Copy them below and send them in Slack or email.`:DEMO?'This is a sample page: your answers stay in this browser and go nowhere.':done===TOTAL?esc(PAGE.thanks||'Everything is saved on this page.'):'Tap “answer” on a row to jump back to it. Everything picked so far is already saved.'}</p>
   <div class="sum${done===TOTAL?' all':''}">
     <div><h3>Your answers</h3><table>${rows().map(([q,k,pi,c],ri)=>{ const a=answers[q.id]||{}; const o=optOf(q,a);
-      return `<tr style="--i:${Math.min(ri,14)}"><td>${c.tickets.length?c.tickets.map(t=>`<span class="tid">${esc(t.label||t.id)}</span>`).join(', '):esc(c.short)}${pi?` (part ${pi+1})`:''}</td><td>${esc(q.question)}${a.picks&&a.picks.length?`<span class="note">${esc(a.picks.join(', '))}</span>`:''}${a.note?`<span class="note">Note: ${esc(a.note)}</span>`:''}</td><td>${o?`<span class="pill ${esc(o.tone)}">${esc(o.name)}</span>`:`<button class="jump" data-go="${k+1}">answer</button>`}</td></tr>`;}).join('')}</table></div>
+      return `<tr style="--i:${Math.min(ri,14)}"><td>${c.tickets.length?c.tickets.map(t=>`<span class="tid">${esc(t.label||t.id)}</span>`).join(', '):esc(c.short)}${pi?` (part ${pi+1})`:''}</td><td>${esc(q.question)}${a.picks&&a.picks.length?`<span class="note">${esc(a.picks.join(', '))}</span>`:''}${a.note?`<span class="note">Note: ${esc(a.note)}</span>`:''}${q.taken?`<span class="note">${esc(takenTag(q,a))}</span>`:''}</td><td>${o?`<span class="pill ${esc(o.tone)}">${esc(o.name)}</span>`:`<button class="jump" data-go="${k+1}">answer</button>`}</td></tr>`;}).join('')}</table></div>
     <div><h3>All my answers, as text</h3><textarea class="copybox" id="copybox" readonly>${esc(answersText())}</textarea></div>
   </div>
   <div class="nav">
@@ -228,7 +258,7 @@ function answersText(){
   const flat=s=>String(s||'').replace(/\s+/g,' ').trim();
   const lines=[`${PAGE.title}: my answers (${answered()} of ${TOTAL} answered, ${new Date().toLocaleString()})`];
   rows().forEach(([q,k,pi,c])=>{const a=answers[q.id]||{}; const o=optOf(q,a); const t=c.tickets.map(x=>x.id).join(', ');
-    lines.push(`${k+1}${pi?String.fromCharCode(97+pi):''}. ${flat(c.short)}${pi?` (part ${pi+1})`:''}${t?` [${t}]`:''}: ${o?flat(o.name):'not answered'}${a.picks&&a.picks.length?'. Ticked: '+a.picks.map(flat).join(', '):''}${a.note?'. Note: '+flat(a.note):''}`);});
+    lines.push(`${k+1}${pi?String.fromCharCode(97+pi):''}. ${flat(c.short)}${pi?` (part ${pi+1})`:''}${t?` [${t}]`:''}: ${o?flat(o.name):'not answered'}${q.taken?` (${flat(takenTag(q,a))})`:''}${a.picks&&a.picks.length?'. Ticked: '+a.picks.map(flat).join(', '):''}${a.note?'. Note: '+flat(a.note):''}`);});
   lines.push(`Page: ${PAGE.slug}`);
   return lines.join('\n');
 }
@@ -383,8 +413,11 @@ function next(){
   if(mode==='urgent'){ const u=Q.findIndex((x,i)=>x.urgent&&!isDone(x)&&i!==idx-1); if(u>=0){ go(u+1); return; } mode=''; toast('Urgent ones done'); }
   go(idx+1);
 }
-function base(q,p){ const c=Q[idx-1];
-  return {v:1, page:PAGE.slug, qid:q.id, card:c.id, part:p, section:c.section, tickets:c.tickets.map(t=>t.id).join(', '), question:q.question, optionId:'', choice:'', label:'', picks:[], note:'', by:'', at:''}; }
+function base(q,p){ return rec(Q[idx-1],q,p); }
+function rec(c,q,p){
+  const r={v:1, page:PAGE.slug, qid:q.id, card:c.id, part:p, section:c.section, tickets:c.tickets.map(t=>t.id).join(', '), question:q.question, optionId:'', choice:'', label:'', picks:[], note:'', by:'', at:''};
+  if(q.taken) r.taken=q.taken.optionId;
+  return r; }
 function partQ(p){ const c=Q[idx-1]; return c ? parts(c)[p||0] : null; }
 function partEl(p){ const scr=stage.querySelector('.screen:not(.leaving)'); return scr && (scr.querySelector(`.part[data-part="${p}"]`)||scr); }
 function refreshNext(){ const q=Q[idx-1], nx=stage.querySelector('.screen:not(.leaving) #next'); if(q&&nx){ nx.textContent=nextLabel(q); nx.classList.toggle('primary',isDone(q)); } }
@@ -404,7 +437,7 @@ function pick(i,p){
   delete pending[q.id];
   answers[q.id]=Object.assign(base(q,p), {optionId:o.id, choice:o.tone, label:o.name, picks:keep, note:prev.note||'', by:meId||prev.by||'', at:new Date().toISOString()});
   if(o.picks) setPickMsg(el,i,q);
-  persistLocal(); updateBar(); refreshNext(); save(q.id);
+  paintTaken(el,q); persistLocal(); updateBar(); refreshNext(); save(q.id);
   const btn=el.querySelectorAll('.opt')[i];
   if(btn && !reduced()){ btn.classList.remove('just'); void btn.offsetWidth; btn.classList.add('just'); setTimeout(()=>btn.classList.remove('just'),600); }
   afterPick(wasDone, before, card, btn);
@@ -421,25 +454,25 @@ function picksChanged(pe,p,i){
     pending[q.id]=i; setPickMsg(pe,i,q); if(a.optionId) unpick(q,p,true); refreshNext(); return;
   }
   if(pending[q.id]===i){ pick(i,p); return; }
-  a.picks=on; a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); setPickMsg(pe,i,q);
+  a.picks=on; a.at=new Date().toISOString(); a.by=meId||a.by||''; delete a.seed; answers[q.id]=a; paintTaken(pe,q); persistLocal(); save(q.id); setPickMsg(pe,i,q);
 }
 async function unpick(q,p,keepSel){
   if(!keepSel){ const el=partEl(p); if(el) markSel(el,-1); }
   const note=(answers[q.id]||{}).note;
-  delete answers[q.id]; persistLocal(); updateBar(); refreshNext();
+  delete answers[q.id]; paintTaken(partEl(p),q); persistLocal(); updateBar(); refreshNext();
   while(writing[q.id]) await new Promise(r=>setTimeout(r,100));
   queued[q.id]=false;
   if(!db) return;
   try{ if(!answers[q.id]) await db.doc('answers/'+q.id).delete(); setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }catch(e){ console.warn('unpick delete failed', e); }
   if(note) saveField('note',note,p);
 }
-function saveField(field,val,p){ const q=partQ(p); if(!q) return; const a=answers[q.id]||base(q,p); if(a[field]===val) return; a[field]=val; a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
+function saveField(field,val,p){ const q=partQ(p); if(!q) return; const a=answers[q.id]||base(q,p); if(a[field]===val) return; const wasSeed=a.seed; a[field]=val; a.at=new Date().toISOString(); a.by=meId||a.by||''; delete a.seed; answers[q.id]=a; if(wasSeed) paintTaken(partEl(p),q); persistLocal(); save(q.id); }
 const writing={}, queued={};
 async function save(qid){
-  if(!db){ fail(broken.size?[...broken][0]:'nodb'); return; }
+  if(!db){ if(DEMO){ setSave('ok','Sample page'); return; } fail(broken.size?[...broken][0]:'nodb'); return; }
   if(writing[qid]){ queued[qid]=true; return; }
   writing[qid]=true; setSave('busy','Saving…');
-  try{ const r=Object.assign({},answers[qid]); delete r.synced; await db.doc('answers/'+qid).set(r); heal('write','slow'); if(!broken.size) setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }
+  try{ const r=Object.assign({},answers[qid]); delete r.synced; delete r.seed; await db.doc('answers/'+qid).set(r); heal('write','slow'); if(!broken.size) setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }
   catch(e){ console.warn('save failed', e); fail(canWrite===false ? 'perm' : saveFailReason(e, canWrite)); }
   writing[qid]=false; if(queued[qid]){ queued[qid]=false; if(answers[qid]) save(qid); }
 }
@@ -462,6 +495,7 @@ async function boot(){
   document.title = PAGE.title;
   try{ if(/reduce-motion/.test(location.hash)) document.documentElement.dataset.motion='reduce'; }catch(e){}
   render(1);
+  if(DEMO){ setSave('ok','Sample page'); return; }
   try{
     const [d,u]=await Promise.all([claude.use('db'), claude.use('user')]);
     db=d; user=u;
@@ -483,6 +517,6 @@ async function boot(){
     }, err=>{ clearTimeout(timer); console.warn('db listener', err); fail('listener',1); });
   }catch(e){ console.warn('boot', e); fail('nodb',1); }
 }
-if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={answersText, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers})};
+if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={answersText, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers}), takenTag, takenHTML};
 boot();
 })();

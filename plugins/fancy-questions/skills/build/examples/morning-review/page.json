@@ -1,0 +1,33 @@
+{
+ "slug": "bookshop-2-4-morning",
+ "title": "Bookshop 2.4: morning review",
+ "eyebrow": "Bookshop 2.4 · morning review",
+ "audience": "Dana",
+ "lead": "While you were away, the guide answered the questions it could undo with its recommendation, and held the ones that need you. Flip any pick you disagree with, then answer the rest.",
+ "discussWith": "the team",
+ "author": "the guide",
+ "sections": [
+  {
+   "id": "away",
+   "label": "Taken for you"
+  },
+  {
+   "id": "open",
+   "label": "Waiting on you"
+  }
+ ],
+ "stats": [
+  {
+   "value": 3,
+   "what": "workers ran overnight",
+   "how": "search, checkout, the menu"
+  }
+ ],
+ "thanks": "All answered. The guide relays each pick to the worker that asked.",
+ "demo": "A sample page: an invented bookshop and invented numbers. Your picks stay in this browser and go nowhere.",
+ "dates": {
+  "created": "2026-12-08T16:30Z",
+  "modified": "2026-12-08T16:30Z",
+  "tz": "UTC"
+ }
+}

@@ -9,7 +9,8 @@ export const TONES = ['yes', 'no', 'discuss', 'neutral'];
 const VTONES = ['yes', 'no', 'discuss', 'muted', 'accent', ''];
 const PLAN_CODE = /\b(D-?\d{2,4}|Decision\s+\d+|wave\s+[A-Z]\b)/;
 const ID = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
-const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200 };
+const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200, 'taken.by': 40, 'taken.why': 200, demo: 200 };
+export const ISO_MIN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
 export function load(dir) {
   const errors = [];
@@ -57,6 +58,17 @@ export function check(page, cards) {
   if (page.lastRound) { if (page.lastRound.url) url(page.lastRound.url, 'page.json', 'lastRound.url'); if (page.lastRound.decided != null && !(Number.isInteger(page.lastRound.decided) && page.lastRound.decided >= 0)) E('page.json', 'lastRound.decided must be a whole number'); }
   (page.stats || []).forEach((s, i) => { if (!s || typeof s.value !== 'number' || !s.what) E('page.json', `stats[${i}] needs a numeric value and what`); });
   if (page.minutesPerCard != null && !(page.minutesPerCard > 0 && page.minutesPerCard <= 10)) E('page.json', 'minutesPerCard must be between 0 and 10');
+  if (typeof page.demo === 'string') str(page.demo, 'page.json', 'demo');
+  else if (page.demo != null && typeof page.demo !== 'boolean') E('page.json', 'demo must be true, false or a short note (string)');
+  if (page.dates != null) {
+    const d = page.dates;
+    if (!d || typeof d !== 'object') E('page.json', 'dates must be {created, modified, tz?}');
+    else {
+      for (const f of ['created', 'modified']) if (!ISO_MIN.test(d[f] || '')) E('page.json', `dates.${f} must be local time with its offset, like 2026-12-08T17:58+02:00`);
+      if (ISO_MIN.test(d.created || '') && ISO_MIN.test(d.modified || '') && Date.parse(d.created) > Date.parse(d.modified)) E('page.json', 'dates.created is after dates.modified');
+      if (d.tz != null && !(typeof d.tz === 'string' && /^[A-Za-z][\w+:-]{0,9}$/.test(d.tz))) E('page.json', 'dates.tz must be a short zone name like PST or IST');
+    }
+  }
 
   // cards
   if (cards.length > MAX_CARDS) E('cards', `${cards.length} cards; one page holds at most ${MAX_CARDS}. Split into rounds (one page per round).`);
@@ -110,6 +122,22 @@ export function check(page, cards) {
     if (recs.length !== 1) E(where, `exactly one option needs recommended:true (found ${recs.length})`);
     else if (!q.options[0].recommended) E(where, 'the recommended option must come first');
     if (q.options.filter(o => o.picks && o.picks.always).length > 1) E(where, 'only one option per question can have always-shown picks');
+    if (q.taken != null) checkTaken(q, where);
+  };
+  // Pre-answered: an option someone already took for the reader (away mode). The reader keeps it or picks another.
+  const checkTaken = (q, where) => {
+    const t = q.taken;
+    if (!t || typeof t !== 'object') { E(where, 'taken must be {optionId, by?, why?, picks?}'); return; }
+    const o = q.options.find(x => x.id === t.optionId);
+    if (!o) { E(where, `taken.optionId "${t.optionId}" is not one of this question's options`); return; }
+    if (o.tone === 'discuss') E(where, 'taken cannot be the discuss option: leave the question open instead');
+    str(t.by, where, 'taken.by', false); str(t.why, where, 'taken.why', false);
+    if (t.picks == null && !o.picks) return;
+    if (!o.picks) { E(where, 'taken.picks is set but that option has no picks'); return; }
+    const vals = new Set((o.picks.groups ? o.picks.groups.flatMap(g => g.items || []) : o.picks.items || []).map(it => typeof it === 'string' ? it : it && it.value));
+    if (!Array.isArray(t.picks)) E(where, 'taken.picks must list the ticked values');
+    else if (t.picks.some(v => !vals.has(v))) E(where, 'taken.picks has a value that is not in that option\'s picks');
+    else if (t.picks.length < o.picks.min) E(where, `taken.picks ticks ${t.picks.length}; that option needs at least ${o.picks.min}`);
   };
   cards.forEach((c, i) => {
     const where = `${c && c._file || 'cards'}#${c && c.id || i}`;

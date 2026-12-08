@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { load, check } from './lint.mjs';
 
-export const VERSION = '0.2.3';
+export const VERSION = '0.3.0';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export function build(dir) {
@@ -22,8 +22,22 @@ export function build(dir) {
   const json = JSON.stringify(data).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
   const app = readFileSync(join(ROOT, 'page', 'app.js'), 'utf8').replace('/*QW_DATA*/null', () => json);
   const title = page.title.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const html = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').replace('/*QW_TITLE*/', () => title).replace('/*QW_APP*/', () => app);
+  const html = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').replace('/*QW_TITLE*/', () => title).replace('<!--QW_DATES-->', () => datesHTML(page.dates)).replace('/*QW_APP*/', () => app);
   return { errors, warnings, html, app, data };
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// "2026-12-08T17:58+02:00" -> "Dec 8, 2026, 5:58 PM IST": the wall-clock time as written, never converted.
+export function humanTime(iso, tz) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?(Z|[+-]\d{2}:\d{2})$/.exec(iso);
+  const h = +m[4], zone = tz || (m[6] === 'Z' ? 'UTC' : 'UTC' + m[6]);
+  return `${MONTHS[+m[2] - 1]} ${+m[3]}, ${m[1]}, ${h % 12 || 12}:${m[5]} ${h < 12 ? 'AM' : 'PM'} ${zone}`;
+}
+// The created / last modified line at the top of the opening screen (static, so it is in the page source too).
+export function datesHTML(d) {
+  if (!d) return '';
+  const a = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<p class="page-dates" id="dates" data-created="${a(d.created)}" data-modified="${a(d.modified)}">Created ${a(humanTime(d.created, d.tz))} · Last modified ${a(humanTime(d.modified, d.tz))}</p>`;
 }
 
 function stats(data) {
