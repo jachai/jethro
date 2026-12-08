@@ -9,11 +9,11 @@
  "sections": [
   {
    "id": "away",
-   "label": "Taken for you"
+   "label": "Taken"
   },
   {
    "id": "open",
-   "label": "Waiting on you"
+   "label": "For you"
   }
  ],
  "stats": [
@@ -27,7 +27,7 @@
  "demo": "A sample page: an invented bookshop and invented numbers. Your picks stay in this browser and go nowhere.",
  "dates": {
   "created": "2026-12-08T16:07Z",
-  "modified": "2026-12-08T16:07Z",
+  "modified": "2026-12-08T16:13Z",
   "tz": "UTC"
  }
 }

@@ -57,7 +57,8 @@ const anyDone = q => parts(q).some(done1);
 const answered = () => Q.filter(isDone).length;
 const optOf = (q, a) => a && a.optionId ? q.options.find(o => o.id === a.optionId) : null;
 /* Pre-answered questions: 'taken' (the seed, untouched), 'kept' (the reader confirmed it), 'changed' (another pick or none). */
-const takenState = (q, a) => !q.taken ? '' : a && a.seed ? 'taken' : a && a.optionId===q.taken.optionId ? 'kept' : 'changed';
+const samePicks = (x, y) => { const a=[...(x||[])].sort(), b=[...(y||[])].sort(); return a.length===b.length && a.every((v,i)=>v===b[i]); };
+const takenState = (q, a) => !q.taken ? '' : a && a.seed ? 'taken' : a && a.optionId===q.taken.optionId && samePicks(a.picks, q.taken.picks) ? 'kept' : 'changed';
 const takenBy = q => q.taken.by || 'Claude';
 const takenOpt = q => q.options.find(o => o.id === q.taken.optionId);
 const hasSeed = c => parts(c).some(x => answers[x.id] && answers[x.id].seed);
@@ -459,6 +460,8 @@ function picksChanged(pe,p,i){
 async function unpick(q,p,keepSel){
   if(!keepSel){ const el=partEl(p); if(el) markSel(el,-1); }
   const note=(answers[q.id]||{}).note;
+  /* A pre-answered question keeps an empty record, so the taken pick does not come back on reload and collect sees it was cleared. */
+  if(q.taken){ answers[q.id]=Object.assign(base(q,p), {note:note||'', by:meId||'', at:new Date().toISOString()}); paintTaken(partEl(p),q); persistLocal(); updateBar(); refreshNext(); save(q.id); return; }
   delete answers[q.id]; paintTaken(partEl(p),q); persistLocal(); updateBar(); refreshNext();
   while(writing[q.id]) await new Promise(r=>setTimeout(r,100));
   queued[q.id]=false;

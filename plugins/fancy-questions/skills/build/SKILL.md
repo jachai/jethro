@@ -109,6 +109,8 @@ answers the rest. See `examples/morning-review`.
 A page shared publicly cannot save answers for its viewers. Set `demo: true` (or a note string) so it keeps
 answers in the browser and says so, with no red "NOT reaching" banner. Use invented data. Never use `demo` for
 a real round: the answers would go nowhere.
+A demo page changes steps 6-9: publish with no `capabilities`, skip the pre-share check (step 7) and the
+"How to share" line, and tell the `walkthrough-checker` it is a demo page (no db save to check).
 
 ## Handing off
 

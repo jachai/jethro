@@ -88,7 +88,7 @@ test('humanTime keeps the wall-clock time as written', () => {
 });
 test('taken lint: unknown option, discuss option, picks rules', () => {
   assert.match(mrErrs(d => { byId(d, 'menu-icon').taken.optionId = 'nope'; }), /taken.optionId "nope" is not one of/);
-  assert.match(mrErrs(d => { byId(d, 'menu-icon').taken.optionId = byId(d, 'menu-icon').options.find(o => o.tone === 'discuss').id; }), /taken cannot be the discuss option|not one of/);
+  assert.match(mrErrs(d => { byId(d, 'menu-icon').taken.optionId = 'discuss'; }), /taken cannot be the discuss option/);
   assert.match(mrErrs(d => { byId(d, 'menu-icon').taken.picks = ['a']; }), /that option has no picks/);
   assert.match(mrErrs(d => { byId(d, 'notes-contents').taken.picks = ['facets', 'nonsense']; }), /not in that option's picks/);
   assert.match(mrErrs(d => { const c = byId(d, 'notes-contents'); c.options[0].picks.min = 3; c.taken.picks = ['facets']; }), /needs at least 3/);
@@ -100,4 +100,11 @@ test('demo and dates lint', () => {
   assert.match(mrErrs(d => { d.page.dates.created = '2026-12-09T16:30Z'; }), /created is after/);
   assert.match(mrErrs(d => { d.page.dates.modified = 'yesterday'; }), /dates.modified must be/);
   assert.match(mrErrs(d => { d.page.dates.tz = 'not a zone name'; }), /dates.tz/);
+});
+
+test('review fixes: duplicate taken picks and impossible dates fail lint', () => {
+  assert.match(mrErrs(d => { byId(d, 'notes-contents').taken.picks = ['facets', 'facets']; }), /taken.picks lists a value twice/);
+  for (const bad of ['2026-99-99T99:99+99:99', '2026-02-30T10:00Z', '2026-12-08T24:00Z', '2026-12-08T10:00+15:00'])
+    assert.match(mrErrs(d => { d.page.dates = { created: bad, modified: '2026-12-08T10:00Z' }; }), /dates.created must be/, bad);
+  assert.equal(mrErrs(d => { d.page.dates = { created: '2026-02-28T23:59-08:00', modified: '2026-12-08T10:00Z' }; }), '');
 });

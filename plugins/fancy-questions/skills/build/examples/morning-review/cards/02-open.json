@@ -5,11 +5,6 @@
   "short": "Free shipping: before or after the coupon",
   "badge": "Blocks checkout",
   "urgent": true,
-  "tickets": [
-   {
-    "id": "PR #214"
-   }
-  ],
   "question": "Free shipping starts at $50. Does a coupon that takes the cart under $50 cost the customer their free shipping?",
   "recommend": "No. Check the $50 line against the price before the coupon, so a coupon never makes shipping cost more.",
   "today": "The line is checked after the coupon: a $5 coupon on a $50 cart adds $4.99 shipping, so the coupon saves the customer one cent.",
@@ -184,14 +179,6 @@
   "short": "Merge order for 2.4",
   "urgent": true,
   "badge": "Blocks the release",
-  "tickets": [
-   {
-    "id": "PR #211"
-   },
-   {
-    "id": "PR #214"
-   }
-  ],
   "question": "Search is green and ready; checkout waits on the free-shipping answer. Merge search now, or hold it so both ship together?",
   "recommend": "Merge search today. It does not touch checkout, and it gets a day on staging before the release.",
   "visual": {

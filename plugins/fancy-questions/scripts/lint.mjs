@@ -10,7 +10,10 @@ const VTONES = ['yes', 'no', 'discuss', 'muted', 'accent', ''];
 const PLAN_CODE = /\b(D-?\d{2,4}|Decision\s+\d+|wave\s+[A-Z]\b)/;
 const ID = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
 const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200, 'taken.by': 40, 'taken.why': 200, demo: 200 };
-export const ISO_MIN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+// Local time with its offset, to the minute: 2026-12-08T17:58+02:00. Groups: year, month, day, hour, minute, zone.
+export const ISO_MIN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+const realTime = s => { const m = ISO_MIN.exec(s || ''); if (!m) return false; const off = m[6] === 'Z' ? [0, 0] : m[6].slice(1).split(':').map(Number);
+  const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return day.getUTCMonth() === +m[2] - 1 && day.getUTCDate() === +m[3] && +m[4] < 24 && +m[5] < 60 && off[0] <= 14 && off[1] < 60; };
 
 export function load(dir) {
   const errors = [];
@@ -64,8 +67,8 @@ export function check(page, cards) {
     const d = page.dates;
     if (!d || typeof d !== 'object') E('page.json', 'dates must be {created, modified, tz?}');
     else {
-      for (const f of ['created', 'modified']) if (!ISO_MIN.test(d[f] || '')) E('page.json', `dates.${f} must be local time with its offset, like 2026-12-08T17:58+02:00`);
-      if (ISO_MIN.test(d.created || '') && ISO_MIN.test(d.modified || '') && Date.parse(d.created) > Date.parse(d.modified)) E('page.json', 'dates.created is after dates.modified');
+      for (const f of ['created', 'modified']) if (!realTime(d[f])) E('page.json', `dates.${f} must be local time with its offset, like 2026-12-08T17:58+02:00`);
+      if (realTime(d.created) && realTime(d.modified) && Date.parse(d.created) > Date.parse(d.modified)) E('page.json', 'dates.created is after dates.modified');
       if (d.tz != null && !(typeof d.tz === 'string' && /^[A-Za-z][\w+:-]{0,9}$/.test(d.tz))) E('page.json', 'dates.tz must be a short zone name like PST or IST');
     }
   }
@@ -137,6 +140,7 @@ export function check(page, cards) {
     const vals = new Set((o.picks.groups ? o.picks.groups.flatMap(g => g.items || []) : o.picks.items || []).map(it => typeof it === 'string' ? it : it && it.value));
     if (!Array.isArray(t.picks)) E(where, 'taken.picks must list the ticked values');
     else if (t.picks.some(v => !vals.has(v))) E(where, 'taken.picks has a value that is not in that option\'s picks');
+    else if (new Set(t.picks).size !== t.picks.length) E(where, 'taken.picks lists a value twice');
     else if (t.picks.length < o.picks.min) E(where, `taken.picks ticks ${t.picks.length}; that option needs at least ${o.picks.min}`);
   };
   cards.forEach((c, i) => {
