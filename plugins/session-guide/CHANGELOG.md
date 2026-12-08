@@ -5,6 +5,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-08
+
+This release also ships 0.1.30, which was never released.
+
+### Fixed
+- `test_guide_audit.UnlandedTest`: seven tests stamped their Results rows from the tests' fixed `NOW` (2026-11-19)
+  while `guide_audit.run` and `main` read the real clock and skip rows older than `UNLANDED_DAYS` (14), so from
+  2026-12-03 they found no satisfied rows and failed. Those tests now stamp their rows from the real clock
+  (`satisfied_now`). No change to the plugin itself.
+
 ## [0.1.30] - 2026-11-30
 
 ### Added
