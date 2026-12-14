@@ -725,22 +725,22 @@ class LaunchTest(ReconcileBase):
     def test_a_resumed_session_is_named_with_the_prefix_like_a_new_one(self):
         """12-14: four resumed workers ran under their old auto titles ("e1 explorer tests") with no prefix."""
         r, log = self.launch("--", "--resume", self.SID, "You are 'billing lead (3)', go on")
-        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) billing lead (3)"])
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) [%s] " % self.SID[:8] + "billing lead (3)"])
         for args in (["--resume=" + self.SID, "You are 'x lead', go"], ["-r", self.SID, "You are 'x lead', go"]):
             r, log = self.launch("--", *args)
-            self.assertIn("\U0001f7e7\U0001f7e7 (g) x lead", log["argv"], args)
+            self.assertIn("\U0001f7e7\U0001f7e7 (g) [e2e2e2e2] x lead", log["argv"], args)
 
     def test_a_resumed_session_with_no_name_in_its_brief_takes_its_ledger_row_then_its_own_title(self):
         with open(self.ledger, "a") as f:
             f.write("\n## Sessions\n| Title [id6] | Level |\n|---|---|\n| explorer lead [%s] | MANAGED |\n" % self.SID[:6])
         r, log = self.launch("--ledger", self.ledger, "--", "--resume", self.SID, "RESUME. Decision 2482")
-        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) explorer lead"])
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) [%s] " % self.SID[:8] + "explorer lead"])
         self.assertIn("(its Sessions row)", r.stdout)
         os.makedirs(os.path.join(self.cfg, "jobs", self.SID[:8]), exist_ok=True)
         with open(os.path.join(self.cfg, "jobs", self.SID[:8], "state.json"), "w") as f:
             json.dump({"sessionId": self.SID, "state": "done", "name": "e1 explorer tests"}, f)
         r, log = self.launch("--", "--resume", self.SID, "RESUME. Decision 2482")
-        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) e1 explorer tests"])
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) [e2e2e2e2] e1 explorer tests"])
 
     def test_continue_names_no_session_so_it_keeps_its_title(self):
         for args in (["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
