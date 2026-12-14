@@ -29,7 +29,10 @@ All notable changes to this project are documented here. The format is based on
   survives the agents view's and claude-top's truncation of long names. The guide: "🟥🟥 Sessions Manager [8ac54e54] ·
   hub (…)"; a retired guide: "🎟️🎟️ Sessions Manager [8ac54e54] (retired)". `unguided` takes it off with the prefix.
   New placeholder {id} for SESSION_GUIDE_TITLE (and SESSION_GUIDE_RETIRED_TITLE).
-- A launch that FAILED also prints `claude rm <id8>`, which takes its dead row out of the agents view.
+- A launch that FAILED also prints `claude rm <id8>`, which takes its dead row out of the agents view. That is the
+  only `claude rm` the plugin prints: closing a finished session (`done`, `done --closable`) only stops it
+  (`claude stop`, so it goes to Completed and stays resumable), and `retire` now prints the `claude stop` line for a
+  retired guide to run once nothing forwards through it.
 - The live counts read `claude agents --json` first (the view's own list; state.json lags it), else state.json.
 
 ### Fixed

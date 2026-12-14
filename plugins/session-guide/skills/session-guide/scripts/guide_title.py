@@ -1305,6 +1305,8 @@ def cmd_retire(args):
     print("%s is retired; title from its next prompt: %s" % (sid[:8], title_for(sid)))
     print("Its prompts now say: you are retired, forward to %s, do not act." % (to or "the new guide's socket (pass "
                                                                                      "--to uds:<socket> to name it)"))
+    print("Keep it running while it forwards; once nothing comes through it, stop it (a Bash call of its own; it stays "
+          "resumable, never claude rm): claude stop %s" % sid[:8])
     if ledger:
         found = refresh_audit(ledger)  # the handoff leaves the live state current
         if found:

@@ -222,7 +222,10 @@ class GuideTitleTest(GuideTitleBase):
 
     def test_retired_guide_gets_the_faded_red_title_and_never_red_again(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
-        self.assertEqual(self.run_script("retire", GUIDE).returncode, 0)
+        retired = self.run_script("retire", GUIDE)
+        self.assertEqual(retired.returncode, 0)
+        self.assertIn("claude stop c0ffee12", retired.stdout)  # D2489: stop only, never rm
+        self.assertNotIn("claude rm", retired.stdout)
         for event in ("UserPromptSubmit", "SessionStart"):
             output = json.loads(self.hook(event=event).stdout)
             self.assertIn("you are a RETIRED guide", output["hookSpecificOutput"].pop("additionalContext"))
