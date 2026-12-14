@@ -657,9 +657,12 @@ marker = os.path.join(cfg, "session-guide", "guides", sid)
 def seen():
     return open(marker).read().strip() if os.path.isfile(marker) else None
 log = {"argv": sys.argv[1:], "at_start": seen()}
-if "--resume" not in sys.argv:
+if "--resume" not in sys.argv or os.environ.get("FAKE_FAIL"):
     os.makedirs(os.path.join(cfg, "jobs", sid[:8]), exist_ok=True)
-    json.dump({"sessionId": sid, "state": "working"}, open(os.path.join(cfg, "jobs", sid[:8], "state.json"), "w"))
+    state = {"sessionId": sid, "state": "working"}
+    if os.environ.get("FAKE_FAIL"):  # the daemon's job dies before init, after `claude --bg` printed its id
+        state = {"sessionId": sid, "state": "failed", "detail": os.environ["FAKE_FAIL"]}
+    json.dump(state, open(os.path.join(cfg, "jobs", sid[:8], "state.json"), "w"))
 print("backgrounded \u00b7 " + sid[:8], flush=True)
 end = time.time() + 5
 while seen() is None and time.time() < end:  # the worker's first tool call: is the marker there yet?
@@ -675,11 +678,12 @@ DENY_ASK = "--disallowedTools=AskUserQuestion"
 class LaunchTest(ReconcileBase):
     SID = "e2e2e2e2-1111-4222-8333-444455556666"
 
-    def launch(self, *args):
+    def launch(self, *args, **env):
         fake = os.path.join(self.cfg, "fake_claude.py")
         with open(fake, "w") as f:
             f.write(FAKE_CLAUDE)
-        r = self.script("launch", *args, SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), FAKE_SID=self.SID)
+        env = dict(dict(SESSION_GUIDE_LAUNCH_SETTLE="0.3"), **env)
+        r = self.script("launch", *args, SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), FAKE_SID=self.SID, **env)
         with open(os.path.join(self.cfg, "fake-claude.json")) as f:
             return r, json.load(f)
 
@@ -718,16 +722,47 @@ class LaunchTest(ReconcileBase):
         self.assertEqual(log["argv"], ["--bg", DENY_ASK, "--model", "sonnet", "brief: tidy the notes"])
         self.assertIn("warning: no --name", r.stdout)
 
-    def test_a_resumed_session_keeps_its_title(self):
+    def test_a_resumed_session_is_named_with_the_prefix_like_a_new_one(self):
+        """12-14: four resumed workers ran under their old auto titles ("e1 explorer tests") with no prefix."""
         r, log = self.launch("--", "--resume", self.SID, "You are 'billing lead (3)', go on")
-        self.assertNotIn("--name", log["argv"])
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) billing lead (3)"])
+        for args in (["--resume=" + self.SID, "You are 'x lead', go"], ["-r", self.SID, "You are 'x lead', go"]):
+            r, log = self.launch("--", *args)
+            self.assertIn("\U0001f7e7\U0001f7e7 (g) x lead", log["argv"], args)
 
-    def test_every_resume_form_keeps_the_title(self):
-        for args in (["--resume=" + self.SID, "You are 'billing lead (3)', go on"], ["-r", self.SID, "You are 'x lead', go"],
-                     ["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
+    def test_a_resumed_session_with_no_name_in_its_brief_takes_its_ledger_row_then_its_own_title(self):
+        with open(self.ledger, "a") as f:
+            f.write("\n## Sessions\n| Title [id6] | Level |\n|---|---|\n| explorer lead [%s] | MANAGED |\n" % self.SID[:6])
+        r, log = self.launch("--ledger", self.ledger, "--", "--resume", self.SID, "RESUME. Decision 2482")
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) explorer lead"])
+        self.assertIn("(its Sessions row)", r.stdout)
+        os.makedirs(os.path.join(self.cfg, "jobs", self.SID[:8]), exist_ok=True)
+        with open(os.path.join(self.cfg, "jobs", self.SID[:8], "state.json"), "w") as f:
+            json.dump({"sessionId": self.SID, "state": "done", "name": "e1 explorer tests"}, f)
+        r, log = self.launch("--", "--resume", self.SID, "RESUME. Decision 2482")
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) e1 explorer tests"])
+
+    def test_continue_names_no_session_so_it_keeps_its_title(self):
+        for args in (["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
             r, log = self.launch("--", *args)
             self.assertEqual([a for a in log["argv"] if a.startswith("\U0001f7e7")], [], args)
             self.assertNotIn("naming it", r.stdout)
+
+    def test_several_flags_in_one_argument_are_refused_before_anything_starts(self):
+        """12-14: zsh passed an unquoted $FLAGS as one argument and four launches died with "unknown option"."""
+        r = self.script("launch", "--", "--disallowedTools Artifact Workflow --strict-mcp-config", "You are 'x', go",
+                        SESSION_GUIDE_CLAUDE="false")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("several flags in ONE argument", r.stdout + r.stderr)
+        self.assertIn("${=VAR}", r.stdout + r.stderr)
+        self.assertEqual(gt.joined_flags(["--name=two words", "--model", "x", "a brief with -- spaces"]), "")
+
+    def test_a_job_that_dies_before_init_is_reported_failed_not_launched(self):
+        detail = "exit 1 before init \u2014 error: unknown option '--disallowedTools Artifact'"
+        r, log = self.launch("--", "You are 'x lead', go", FAKE_FAIL=detail)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("FAILED: job [e2e2e2e2] ended before it started: " + detail, r.stdout)
+        self.assertNotIn("launched [", r.stdout)
 
     def test_a_short_brief_name_still_counts(self):
         r, log = self.launch("--", "You are 'QA', look")

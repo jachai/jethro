@@ -117,7 +117,7 @@ the guide "LEAVE: <title> [id8]", and from then on ask the user directly again.
    retired guide forwards what it gets.
 6. Pin your title: `python3 <skill dir>/scripts/guide_title.py mark <ledger path>`. It prints reconcile first
    (§7): sessions that ended, handed off or wait on you right now. Act on those before the audit table. From your next prompt the title
-   hook keeps it at "🟥🟥 Sessions Manager · <slug> (2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥" (your
+   hook keeps it at "🟥🟥 Sessions Manager · <slug> (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥" (your
    ledger's slug, the rows at each level, the live count of sessions with no row, and how many decided items have no
    worker with the oldest one's age) and undoes any rename. `mark` also runs the **full audit** (§7) and prints its
    table: a takeover starts from the whole body of work, not from the reminders. Every row it prints goes into your
@@ -268,7 +268,7 @@ guide was busy without one). So:
    due, model switches, open items (a broken verification first, proposed follow-ups last, §7). At most 4 questions
    per call. When the user answers, open the next round straight away until nothing is left.
 4. **Bookkeeping answers itself.** Defaults replace a question the user would answer the same way every time:
-   - **New session:** no question. `guide_title.py sweep --defaults` gives every session with no row for 15 minutes
+   - **New session:** no question. The hook (or `guide_title.py sweep --defaults`) gives every session with no row for 15 minutes
      (`SESSION_GUIDE_NEW_SESSION_MINUTES`; 0 asks as before) its default level and a Sessions row: MANAGED with a
      guided marker (a worker started it as its successor, or it joined), WATCHED with a watched marker, else ACTIVE.
      Tell the user in one text line ("3 new sessions set ACTIVE: …; say 'manage X' or 'watch X' to change one"); the
@@ -403,7 +403,10 @@ Guide context: <N>k (hand off at 120k)
   stop on its first tool call. `claude --bg` picks its own session id (it ignores `--session-id`), so a new session
   can't be marked before it exists: `launch` runs `claude --bg` and writes the guided marker the moment the id is
   printed, while the worker's first model call is still in flight (`--watched` marks it watched). Only a resume,
-  `launch -- --resume <id> …`, is marked strictly before it runs. Without `launch`, run `guide_title.py guided <id>`
+  `launch -- --resume <id> …`, is marked strictly before it runs, and named with the prefix like a new one (from
+  `--name`, its brief, its Sessions row, else its last title). `launch` refuses several flags glued into one argument
+  (zsh: an unquoted `$FLAGS` is one argument; write `${=FLAGS}`), and prints FAILED, not launched, when the job dies
+  before init. Without `launch`, run `guide_title.py guided <id>`
   the moment `claude --bg` prints the id; if the worker still gets a cost-guard stop on its first call, tell it to
   retry.
 - A successor of a worker that handed off gets a fresh pick for the **next step's** task, never a copy of its
@@ -443,7 +446,7 @@ Guide context: <N>k (hand off at 120k)
   not be Remote Control (§2, step 4): another machine's sessions belong to its own guide. Run
   `guide_title.py active <session id>` on each one not shown as marked guided or watched, so it shows blue at once.
   One with no row for 15 minutes
-  (`SESSION_GUIDE_NEW_SESSION_MINUTES`) takes its default level: run `sweep --defaults` and tell the user in one text
+  (`SESSION_GUIDE_NEW_SESSION_MINUTES`) takes its default level: the hook writes it and says so; tell the user in one text
   line (§4, Bookkeeping answers itself); the younger ones are named in text, nothing asked. With the minutes at 0,
   peek it, put it in this turn's interview ("'X' [id6] is building the billing fix: manage it?") and keep asking until
   the user picks a level. When it moves to Manage or Watch, check its model and effort as on a takeover (§2, step 4).

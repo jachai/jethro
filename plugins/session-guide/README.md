@@ -136,7 +136,7 @@ One color per kind of session, so the agents view reads at a glance:
 
 | Title | Session |
 |---|---|
-| `🟥🟥 Sessions Manager · release-guide (2 managed · 1 watched · 3 active · 1 new) 🟥🟥` | The active guide |
+| `🟥🟥 Sessions Manager · release-guide (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new) 🟥🟥` | The active guide |
 | `🎟️🎟️ Sessions Manager (retired) 🎟️🎟️` | A retired guide |
 | `⬜⬜ design spike · Reading the diff` | WATCHED: the guide reads it but doesn't manage it |
 | `🟦🟦 notes cleanup · Tidying the index` | ACTIVE: running, neither managed nor watched |
@@ -151,12 +151,16 @@ varies by platform; override it with `SESSION_GUIDE_RETIRED_TITLE`.
 The guide keeps one title, so you can always find it in the agents view:
 
 ```
-🟥🟥 Sessions Manager · release-guide (2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥
+🟥🟥 Sessions Manager · release-guide (3 working · 1 need you · 2 to review · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥
 ```
 
 `release-guide` is the ledger's slug (its folder name), so two guides, say one per machine over Remote Control, read
-apart. managed, watched and active count the ledger's rows at those levels; an ACTIVE row counts only while its
-session still runs. new is the count of sessions active in the
+apart. working, need you and to review are the counts `claude agents` shows as Working, Needs input and Ready for
+review, read from the same job files, so the two agree; "1 in background" adds a job the agents view calls Completed
+while its process still runs a shell or agent task. need you, to review and in background are left out at 0. managed,
+watched and active count the ledger's rows at those levels, working or not; an ACTIVE row counts only while its
+session still runs. If you set `SESSION_GUIDE_TITLE`, add `{working} working{needs_note}{review_note}{background_note}`
+to it, or your title keeps the old counts. new is the count of sessions active in the
 last 12 h that have no ledger row yet, counted live on every prompt. "15 idle 4d" appears when the audit (below) finds
 decided work with no worker: how many items, and the oldest one's age. At start the
 guide runs

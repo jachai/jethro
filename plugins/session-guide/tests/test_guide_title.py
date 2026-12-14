@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(SCRIPT))
 import guide_title as gt  # noqa: E402
 GUIDE = "c0ffee12-3456-4789-8abc-def012345678"
 WORKER = "fa11ed00-1234-4567-89ab-cdef01234567"
-TITLE = "🟥🟥 Sessions Manager · release-2026-10-27 (2 managed · 1 watched · 0 active · 0 new) 🟥🟥"
+TITLE = "🟥🟥 Sessions Manager · release-2026-10-27 (0 working · 2 managed · 1 watched · 0 active · 0 new) 🟥🟥"
 LEDGER = """# release-2026-10-27 — guide ledger
 Guide: 'release guide' [c0ffee12] since 10-27 09:00
 
@@ -169,7 +169,7 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         with open(self.ledger, "w") as f:
             f.write(LEDGER.replace("| design spike [b5c6d7] | WATCHED", "| design spike [b5c6d7] | MANAGED"))
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (3 managed · 0 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (0 working · 3 managed · 0 watched · 0 active · 0 new) 🟥🟥")
 
     def test_title_format_can_be_overridden(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -434,7 +434,7 @@ class GuideTitleTest(GuideTitleBase):
         self.transcript("33333333-0000-4000-8000-000000000000", "closed one")
         self.run_script("done", "33333333-0000-4000-8000-000000000000")
         self.transcript("44444444-0000-4000-8000-000000000000", "new one")
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (2 managed · 1 watched · 0 active · 1 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (0 working · 2 managed · 1 watched · 0 active · 1 new) 🟥🟥")
         output = json.loads(self.hook(SESSION_GUIDE_NEW_SESSION_MINUTES="0").stdout)["hookSpecificOutput"]
         self.assertIn("'new one' [44444444]", output["additionalContext"])
         self.assertIn("AskUserQuestion", output["additionalContext"])  # no default: the guide asks, as before
@@ -520,6 +520,38 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("done", WORKER)
         self.assertNotEqual(self.run_script("active", WORKER).returncode, 0)
 
+    def test_the_title_counts_jobs_the_way_the_agents_view_does(self):
+        self.keep_open_rows_alive()
+        self.run_script("mark", self.ledger, "--session", GUIDE)
+        ids = ["7777770%d-0000-4000-8000-000000000000" % n for n in range(8)]
+        self.run_job(ids[0])  # Working
+        self.run_job(ids[1], alive=False)  # Working in the agents view too: it reads the state, not the process
+        self.run_job(ids[2], state="blocked")  # Needs input
+        self.run_job(ids[3], state="done")  # Completed, nothing in flight
+        for sid, flight, alive in ((ids[4], {"tasks": 2, "kinds": ["monitor", "local_bash"]}, True),
+                                   (ids[5], {"tasks": 1, "kinds": ["monitor"]}, True),  # only a monitor: finished
+                                   (ids[6], {"tasks": 1, "kinds": ["local_bash"]}, False)):  # no process any more
+            self.run_job(sid, state="done", alive=alive)
+            path = os.path.join(self.cfg, "jobs", sid[:8], "state.json")
+            with open(path, "w") as f:
+                json.dump({"state": "done", "sessionId": sid, "inFlight": flight}, f)
+        self.run_job(ids[7], state="done")  # Ready for review: done, still held, with a worktree to look at
+        with open(os.path.join(self.cfg, "jobs", ids[7][:8], "state.json"), "w") as f:
+            json.dump({"state": "done", "sessionId": ids[7], "worktreePath": self.cfg,
+                       "inFlight": {"tasks": 1, "kinds": ["local_bash"]}}, f)
+        self.assertIn("(2 working · 1 need you · 1 to review · 1 in background · 2 managed · 1 watched",
+                      self.guide_title())
+        self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/1/1")
+
+    def test_a_done_worker_with_a_background_task_is_still_working(self):
+        billing = "3fa9c100-0000-4000-8000-000000000000"
+        self.run_job(billing, state="done")
+        with open(os.path.join(self.cfg, "jobs", billing[:8], "state.json"), "w") as f:
+            json.dump({"state": "done", "sessionId": billing, "inFlight": {"tasks": 1, "kinds": ["local_bash"]}}, f)
+        self.transcript(billing)
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
+            self.assertEqual([w["id"] for w in gt.working_workers(self.ledger)], ["3fa9c1"])
+
     def test_title_placeholders(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{managed}/{watched}/{active}/{new} of {tracked}"),
@@ -573,17 +605,17 @@ class GuideTitleTest(GuideTitleBase):
                                    "| search reindex old [a1a1a1] | MANAGED | x | | | | |\n| old lead [c1c1c1] |")
                     .replace("| personal notes [e8f9a0] | IGNORED", "| no id here | MANAGED | x | | | | |\n| personal notes [e8f9a0] | IGNORED"))
         # billing, search reindex (its topmost row; the two rows below it are skipped) and the row with no id
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (3 managed · 1 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (0 working · 3 managed · 1 watched · 0 active · 0 new) 🟥🟥")
         os.makedirs(os.path.join(self.cfg, "session-guide", "guides"), exist_ok=True)
         self.run_script("done", "3fa9c100-0000-4000-8000-000000000000")
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (2 managed · 1 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (0 working · 2 managed · 1 watched · 0 active · 0 new) 🟥🟥")
 
     def test_newest_row_level_wins_when_two_rows_name_one_session(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         with open(self.ledger, "w") as f:
             f.write(LEDGER.replace("| billing export lead [3fa9c1] | MANAGED", "| billing export lead [3fa9c1] | DONE (merged)\n"
                                    "| billing export lead [3fa9c1] | MANAGED"))
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (1 managed · 1 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (0 working · 1 managed · 1 watched · 0 active · 0 new) 🟥🟥")
 
     def test_done_sets_the_row_level_in_the_guide_ledger(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -865,23 +897,32 @@ class ThroughputTest(GuideTitleBase):
         self.assertNotIn("[aa0051]", open(self.ledger).read())
         self.assertEqual(self.run_ok("sweep", self.ledger, CLAUDE_CODE_SESSION_ID=GUIDE), out)  # plain sweep unchanged
 
-    def test_the_hook_splits_new_sessions_at_the_default_and_asks_nothing(self):
+    def test_the_hook_defaults_new_sessions_past_the_default_itself_and_asks_nothing(self):
+        """12-14: the user's own sessions sat as "3 new" for hours: the hook told the guide to run `sweep --defaults`
+        and the guide never did. The hook now writes the rows itself."""
         self.transcript("aa0051ee-0000-4000-8000-000000000000", "old one", started=time.time() - 3600)
         self.transcript("aa0054ee-0000-4000-8000-000000000000", "young one", started=time.time() - 60)
-        text = self.hook_text()
-        old, young = [p for p in text.split("session-guide sweep: ") if "session(s) active" in p]
-        self.assertIn("'old one' [aa0051ee]", old)
-        self.assertNotIn("young one", old)
-        self.assertIn("sweep --defaults`: each gets its default level and a row; tell the user in ONE text line, ask "
-                      "nothing. A level the user names wins.", old)
-        self.assertIn("'young one' [aa0054ee]", young)
-        self.assertRegex(young, r"ACTIVE at \d\d:\d\d")
-        self.assertIn("takes its default level at the time shown unless the user says otherwise: name them in your "
-                      "text, ask nothing.", young)
-        self.assertNotIn("AskUserQuestion (Manage", text)
-        off = self.hook_text(SESSION_GUIDE_NEW_SESSION_MINUTES="0")
+        off = self.hook_text(SESSION_GUIDE_NEW_SESSION_MINUTES="0")  # 0 = never default: the guide asks about both
         self.assertIn("AskUserQuestion (Manage / Watch / Leave active / Ignore)", off)
-        self.assertNotIn("sweep --defaults", off)
+        self.assertIn("old one", off)
+        self.assertNotIn("[aa0051]", open(self.ledger).read())
+        text = self.hook_text()
+        defaulted = [p for p in text.split("session-guide sweep: ") if "took their default level" in p]
+        self.assertEqual(len(defaulted), 1, text)
+        self.assertIn("- 'old one' [aa0051ee] -> ACTIVE", defaulted[0])
+        self.assertIn("Tell the user in ONE text line, ask nothing.", defaulted[0])
+        self.assertNotIn("young one", defaulted[0])
+        self.assertIn("'old one' [aa0051] | ACTIVE |", open(self.ledger).read())
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
+            self.assertEqual(gt.marker_content("aa0051ee-0000-4000-8000-000000000000"), "active")
+        young = [p for p in text.split("session-guide sweep: ") if "session(s) active" in p]
+        self.assertEqual(len(young), 1)
+        self.assertIn("'young one' [aa0054ee]", young[0])
+        self.assertRegex(young[0], r"ACTIVE at \d\d:\d\d")
+        self.assertIn("takes its default level at the time shown unless the user says otherwise: name them in your "
+                      "text, ask nothing.", young[0])
+        self.assertNotIn("AskUserQuestion (Manage", text)
+        self.assertNotIn("old one", self.hook_text())  # it has its row now: no longer new
 
     def test_sleep_takes_its_hours_from_the_env_or_two(self):
         self.run_ok("waiting", self.BILLING, "Merge #142")
