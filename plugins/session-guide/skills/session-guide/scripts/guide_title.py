@@ -934,6 +934,11 @@ def hook_seconds():
         return HOOK_SECONDS
 
 
+def hook_left():
+    """Seconds left of the hook's budget; None outside the hook (no deadline)."""
+    return None if HOOK_STARTED[0] is None else HOOK_STARTED[0] + hook_seconds() - time.time()
+
+
 def in_time(fn, *args, **kw):
     """fn(*args) when it returns within what is left of the hook's time, else None (its name goes into `late`).
     Outside the hook it simply runs. An exception is None too: a slow or broken gh check never costs the prompt the
@@ -944,7 +949,7 @@ def in_time(fn, *args, **kw):
             return fn(*args)
         except Exception:
             return None
-    left = HOOK_STARTED[0] + hook_seconds() - time.time()
+    left = hook_left()
     box = []
 
     def run():
@@ -1112,8 +1117,9 @@ def worker_title(content, current, icon="", old=(), sid=""):
     """The guided / watched / active / unguided / done title for `current`, or None when it is already right (or there is none
     yet). `icon` (its stream's) goes right after the prefix; it and the `old` ones come off wherever they are in front.
     With `sid`, the session's id8 follows them as "[7358b73d]" (ID_TAG), early enough to survive the agents view's and
-    claude-top's truncation. The session's own tag comes out wherever it is, so it is never doubled, and another id
-    tag (a predecessor's) comes off only right after a level mark or icon, so a user's "[deadbeef] fix" keeps its own; only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
+    claude-top's truncation. The session's own tag comes out wherever it is, so it is never doubled; any other id-like
+    tag stays (a user's "(g) [deadbeef] fix"), except that with no `sid` one right after a level mark or icon comes off
+    (a predecessor's own tag, for naming its successor); only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
     marker. With no level (content None) and no icons the title is left alone."""
     if content is None and not icon and not old:
         return None
@@ -1127,8 +1133,8 @@ def worker_title(content, current, icon="", old=(), sid=""):
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
         tagged = ID_TAG.match(bare)
         own = tagged and sid and tagged.group() == "[%s]" % sid[:8]
-        if not mark and tagged and (own or after_mark):
-            mark, after_mark = tagged.group(), False  # one stray tag (a predecessor's) only right after a mark
+        if not mark and tagged and (own or (after_mark and not sid)):
+            mark, after_mark = tagged.group(), False  # with no sid, one stray tag (a predecessor's) right after a mark
         elif mark:
             after_mark = True
         if not mark:
@@ -1552,7 +1558,7 @@ def agents_json():
     if os.environ.get("SESSION_GUIDE_AGENTS", "1") == "0" or (
             own and os.path.realpath(own) != os.path.realpath(os.path.expanduser("~/.claude"))):
         return None
-    left = AGENTS_TIMEOUT if HOOK_STARTED[0] is None else min(AGENTS_TIMEOUT, HOOK_STARTED[0] + hook_seconds() - time.time())
+    left = AGENTS_TIMEOUT if hook_left() is None else min(AGENTS_TIMEOUT, hook_left())
     if left < 0.2:  # the hook's budget is spent: state.json answers at once
         return None
     try:
@@ -1565,23 +1571,15 @@ def agents_json():
 
 def all_job_states():
     """Every readable ~/.claude/jobs/*/state.json, as dicts."""
-    found = []
-    for path in glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json")):
-        try:
-            with open(path) as f:
-                info = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if isinstance(info, dict):
-            found.append(info)
-    return found
+    folders = glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json"))
+    return [info for info in (job_info(os.path.basename(os.path.dirname(p))) for p in folders) if info]
 
 
 def background_busy(info):
     """True when a job's state.json says a background task other than a monitor is in flight (a shell, an agent): the
     session goes idle between its task notifications, and the agents view then shows it as done. Monitors and
-    artifact watches alone don't count (PASSIVE_TASKS, as session-sweep reads them): a finished session can keep one
-    for days."""
+    artifact watches alone don't count (PASSIVE_TASKS; session-sweep also reads artifact watches as passive): a
+    finished session can keep one for days."""
     flight = info.get("inFlight") if isinstance(info, dict) else None
     if not isinstance(flight, dict):
         return False
@@ -1621,7 +1619,8 @@ def settle_status(ledger, session_id="", idle_hours=IDLE_HOURS):
         content, state = marker_content(sid), job_state(sid)
         if content is not None and content not in WORKER_MARKERS:  # a guide: guides settle by handing over
             continue
-        if idle >= idle_hours * 3600 and not (state == "working" and session_alive(sid)):
+        busy = session_alive(sid) and (state == "working" or (state == "done" and background_busy(job_info(sid))))
+        if idle >= idle_hours * 3600 and not busy:
             unsettled.append(dict(id=rid, session=cell, level=level, idle=idle, state=state))
     for rid, row in rows.items():
         if not row["owed"] and (rid in closed or levels.get(rid, ("", ""))[0] not in ("MANAGED", "WATCHED", "ACTIVE")):
@@ -2398,8 +2397,9 @@ def cmd_launch(args):
     for warning in launch_warnings(args, extra):
         print(warning)
     asked = list(extra)  # what the caller passed: the successor note and its HANDED OFF line name that, not our title
-    given = flag_value(extra, "--resume", "-r") if resumes(extra) else ""
-    sid = (given if len(given) == 36 else resolve_session(given)) if given else None
+    resuming = resumes(extra)  # an existing session (--resume, -r, --continue, -c): never claude rm it
+    given = flag_value(extra + [""] if extra[-1].startswith("-") else extra, "--resume", "-r") if resuming else ""
+    sid = resolve_session(given) if given else None
     if sid and marker_content(sid) not in (None,) + WORKER_MARKERS:
         raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
     extra = launch_named(extra, level, stream, before, args, sid or "")
@@ -2407,7 +2407,7 @@ def cmd_launch(args):
     command = shlex.split(os.environ.get("SESSION_GUIDE_CLAUDE") or "claude")
     command += [] if "--bg" in extra or "--background" in extra else ["--bg"]
     command += extra
-    resumed = sid
+    resumed, was = sid, marker_content(sid) if sid else None
     if resumed:
         write_marker(sid, level)  # before the command: the resumed session's first tool call already sees it
         put_on_stream(stream, sid)
@@ -2422,18 +2422,28 @@ def cmd_launch(args):
             if not (sid and sid.startswith(printed)):
                 sid = full_id(printed)
                 if sid:
+                    was = marker_content(sid) if resuming else was  # --continue: known only now
                     write_marker(sid, level)  # now, while the worker's first model call is still in flight
                     put_on_stream(stream, sid)
     code = proc.wait()
     if not printed:
+        if resumed:
+            restore_marker(sid, was)
         print("claude exited %d without printing a session id; %s" % (
-            code, "[%s] is marked %s but did not start: resume it again" % (sid[:8], level) if resumed else "nothing marked for it"))
+            code, "[%s] did not start: its level is set back; resume it again" % sid[:8] if resumed else "nothing marked for it"))
         return code or 1
-    failed = launch_failure(printed) or (code and "claude exited %d" % code)
-    if failed and resumed:
-        print("FAILED: the resume of [%s] ended before it started: %s. The session is untouched and stays resumable "
-              "(do not remove it): fix the arguments and resume it again." % (sid[:8], failed))
+    failed = launch_failure(printed)
+    if (failed or code) and resuming:
+        if sid:  # its level goes back to what it was; the session itself never started
+            restore_marker(sid, was)
+        print("FAILED: the resume of [%s] ended before it started: %s. Its level is set back and the session stays "
+              "resumable (do not remove it): fix the arguments and resume it again."
+              % (sid[:8] if sid else printed, failed or "claude exited %d" % code))
         return 1
+    if code and not failed:
+        print("claude exited %d after printing job [%s], whose state does not say failed: check it with peek.py before "
+              "doing anything to it." % (code, printed))
+        return code
     if failed:
         print("FAILED: job [%s] ended before it started: %s. Nothing runs; fix the arguments and launch again%s."
               % (printed, failed, ", then close [%s] with `done %s`" % (sid[:8], sid[:8]) if sid else ""))
@@ -2460,21 +2470,26 @@ def cmd_launch(args):
     return 0
 
 
+def restore_marker(session_id, content):
+    """Put a session's marker back as it was before a launch that did not start (None: no marker)."""
+    if content:
+        write_marker(session_id, content)
+    elif os.path.isfile(marker(session_id)):
+        os.remove(marker(session_id))
+
+
 def joined_flags(extra):
-    """The first argument that is several flags glued into one ("--disallowedTools A B --mcp-config x", or
-    "--model=sonnet --effort high"), or "". It starts with "-" and has whitespace, and either no "=" before that
-    whitespace or a later word that is a long option, so "--name=two words" is fine. The last argument (the prompt)
-    counts only when it starts with a long option, as a lone "--model sonnet --resume abc" does."""
+    """The first argument that is several flags glued into one ("--disallowedTools A B --mcp-config x", what zsh passes
+    for an unquoted $FLAGS), or "": it starts with "-", has whitespace, and no "=" before that whitespace. An "--opt=..."
+    argument is never flagged, since its value may hold anything ("--append-system-prompt=Use --help first"). The last
+    argument (the prompt) counts only when it starts with a long option, as a lone "--model sonnet --resume abc" does."""
     for n, arg in enumerate(extra):
         words = arg.split()
         if n == len(extra) - 1 and not re.match(r"--[A-Za-z]", arg):
             continue
-        if arg.startswith("-") and len(words) > 1 and ("=" not in words[0] or any(LONG_OPTION.match(w) for w in words[1:])):
+        if arg.startswith("-") and len(words) > 1 and "=" not in words[0]:
             return arg
     return ""
-
-
-LONG_OPTION = re.compile(r"--[A-Za-z][\w-]*(?:=|$)")
 
 
 def launch_failure(id8):

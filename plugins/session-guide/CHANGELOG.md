@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format is based on
   3 new)" while the agents view showed 9 working and 2 needing input: managed counted ledger rows, paused and stopped
   workers included. The default title is now "(9 working · 2 need you · 3 to review · 1 in background · 15 managed ·
   1 watched · 0 active · 3 new)". working, need you and to review come from `claude agents --json`, the agents
-  view's own list, else from the jobs' state.json (state `working`; `blocked`; `done` while a process holds it and its
+  view's own list, else from the jobs' state.json, which also gives the worktree and the tasks in flight (state `working`; `blocked`; `done` while a process holds it and its
   worktree exists). in background is
   a `done` job whose live process still runs a shell or agent task (the agents view lists it as Completed, between
   task notifications). Zero buckets other than working are left out. New placeholders: {working}, {needs}, {review},
@@ -29,11 +29,12 @@ All notable changes to this project are documented here. The format is based on
   show it: right after the level prefix and stream icon ("🟧🟧 (g·hub) 🏠 [7358b73d] stage 1 deploy-day pack"), so it
   survives the agents view's and claude-top's truncation of long names. The guide: "🟥🟥 Sessions Manager [8ac54e54] ·
   hub (…)"; a retired guide: "🎟️🎟️ Sessions Manager [8ac54e54] (retired)". `unguided` takes it off with the prefix, and a session with no level
-  gets none; a custom SESSION_GUIDE_TITLE shows it where it puts {id}. Only the session's own tag comes off wherever
+  gets none; a custom SESSION_GUIDE_TITLE or SESSION_GUIDE_RETIRED_TITLE shows it only where it puts {id}. Only the session's own tag comes off wherever
   it is, so it is never doubled; a user's own "[deadbeef] fix" stays.
   New placeholder {id} for SESSION_GUIDE_TITLE (and SESSION_GUIDE_RETIRED_TITLE).
-- A launch that FAILED also prints `claude rm <id8>`, which takes its dead row out of the agents view. That is the
-  only `claude rm` the plugin prints: closing a finished session (`done`, `done --closable`) only stops it
+- A new job that FAILED before init also prints `claude rm <id8>`, which takes its dead row out of the agents view.
+  That is the only `claude rm` the plugin prints: a failed `--resume` / `--continue` keeps its session (its level is
+  set back), a nonzero exit whose job did not fail says to check it, closing a finished session (`done`, `done --closable`) only stops it
   (`claude stop`, so it goes to Completed and stays resumable), and `retire` now prints the `claude stop` line for a
   retired guide to run once nothing forwards through it.
 - The live counts read `claude agents --json` first (the view's own list; state.json lags it), else state.json.

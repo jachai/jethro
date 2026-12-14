@@ -545,7 +545,8 @@ class GuideTitleTest(GuideTitleBase):
         self.assertIn("(2 working · 1 need you · 1 to review · 1 in background · 2 managed · 1 watched",
                       self.guide_title())
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/1/1")
-        os.remove(os.path.join(self.cfg, "sessions", ids[7][:8] + ".json"))  # `claude stop`: no process holds it now
+        self.assertIn("claude stop 77777707", self.run_script("done", ids[7]).stdout)  # closing names the stop
+        os.remove(os.path.join(self.cfg, "sessions", ids[7][:8] + ".json"))  # the stop took effect: no process holds it
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/0/1")
 
     def test_the_live_states_come_from_claude_agents_json_first(self):
@@ -563,7 +564,8 @@ class GuideTitleTest(GuideTitleBase):
             self.assertEqual(gt.job_buckets()["working"], 0)  # state.json says done for all three
 
     def test_claude_agents_json_never_outruns_the_hook(self):
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
+        env = dict({k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}, SESSION_GUIDE_AGENTS="1",
+                   SESSION_GUIDE_HOOK_SECONDS="4", HOME=self.cfg)
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(gt, "HOOK_STARTED", [time.time() - 3600]), \
                 mock.patch("subprocess.run") as run:
             self.assertIsNone(gt.agents_json())  # the hook's time is spent: state.json answers instead
@@ -577,6 +579,8 @@ class GuideTitleTest(GuideTitleBase):
         self.transcript(billing)
         with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
             self.assertEqual([w["id"] for w in gt.working_workers(self.ledger)], ["3fa9c1"])
+            unsettled = gt.settle_status(self.ledger, idle_hours=0)["unsettled"]
+            self.assertNotIn("3fa9c1", [u["id"] for u in unsettled])  # busy in the background: nothing to settle
 
     def test_title_placeholders(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)

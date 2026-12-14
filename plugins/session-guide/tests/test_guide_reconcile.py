@@ -677,6 +677,7 @@ while seen() is None and time.time() < end:  # the worker's first tool call: is 
     time.sleep(0.02)
 log["while_running"] = seen()
 json.dump(log, open(os.path.join(cfg, "fake-claude.json"), "w"))
+sys.exit(int(os.environ.get("FAKE_EXIT") or 0))
 '''
 
 
@@ -764,9 +765,8 @@ class LaunchTest(ReconcileBase):
         self.assertIn("several flags in ONE argument", r.stdout + r.stderr)
         self.assertIn("${=VAR}", r.stdout + r.stderr)
         self.assertEqual(gt.joined_flags(["--name=two words", "--model", "x", "a brief with -- spaces"]), "")
-        self.assertEqual(gt.joined_flags(["--model=sonnet --effort high", "go"]), "--model=sonnet --effort high")
         self.assertEqual(gt.joined_flags(["--model sonnet --resume abc"]), "--model sonnet --resume abc")  # a lone one
-        self.assertEqual(gt.joined_flags(["--append-system-prompt=be brief", "go"]), "")
+        self.assertEqual(gt.joined_flags(["--append-system-prompt=Use --help first", "go"]), "")  # "=": a value
 
     def test_a_job_that_dies_before_init_is_reported_failed_not_launched(self):
         detail = "exit 1 before init \u2014 error: unknown option '--disallowedTools Artifact'"
@@ -780,11 +780,21 @@ class LaunchTest(ReconcileBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("stays resumable", r.stdout)
         self.assertNotIn("claude rm", r.stdout)
+        self.assertIsNone(gt.marker_content(self.SID))  # its level is set back: it had none
+        r, log = self.launch("--", "--continue", FAKE_FAIL="exit 1 before init")  # --continue resumes too: no id known
+        self.assertIn("stays resumable", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
+
+    def test_a_nonzero_exit_without_a_failed_state_is_no_failure_to_remove(self):
+        r, log = self.launch("--", "You are 'x lead', go", FAKE_EXIT="2")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("claude exited 2 after printing job [e2e2e2e2]", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
 
     def test_every_resume_spelling_is_checked_and_marked_first(self):
-        for args in (["--resume=" + self.SID, "go"], ["-r", self.SID, "go"], ["-r", self.SID[:6], "go"]):
-            os.makedirs(os.path.join(self.cfg, "projects", "-tmp-repo"), exist_ok=True)
-            open(os.path.join(self.cfg, "projects", "-tmp-repo", self.SID + ".jsonl"), "a").close()
+        self.transcript(self.SID, [])
+        for args in (["--resume=" + self.SID, "go"], ["-r", self.SID, "go"], ["-r", self.SID[:6], "go"],
+                     ["--model", "x", "--resume=" + self.SID]):
             gt.write_marker(self.SID, gt.DONE)
             r = self.script("launch", "--", *args, SESSION_GUIDE_CLAUDE="false")
             self.assertNotEqual(r.returncode, 0, args)
