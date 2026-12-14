@@ -117,7 +117,7 @@ the guide "LEAVE: <title> [id8]", and from then on ask the user directly again.
    retired guide forwards what it gets.
 6. Pin your title: `python3 <skill dir>/scripts/guide_title.py mark <ledger path>`. It prints reconcile first
    (§7): sessions that ended, handed off or wait on you right now. Act on those before the audit table. From your next prompt the title
-   hook keeps it at "🟥🟥 Sessions Manager · <slug> (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥" (your
+   hook keeps it at "🟥🟥 Sessions Manager [<id8>] · <slug> (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥" (your
    ledger's slug, the rows at each level, the live count of sessions with no row, and how many decided items have no
    worker with the oldest one's age) and undoes any rename. `mark` also runs the **full audit** (§7) and prints its
    table: a takeover starts from the whole body of work, not from the reminders. Every row it prints goes into your

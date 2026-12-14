@@ -56,7 +56,7 @@
 A marked session gets this title on every prompt and every start, so a rename (by hand or by another titling hook)
 is undone on the next turn:
 
-    🟥🟥 Sessions Manager · release-guide (9 working · 2 need you · 3 to review · 1 in background · 15 managed · 1 watched · 3 active · 1 new) 🟥🟥
+    🟥🟥 Sessions Manager [8ac54e54] · release-guide (9 working · 2 need you · 3 to review · 1 in background · 15 managed · 1 watched · 3 active · 1 new) 🟥🟥
 
 working, need you and to review are the live counts `claude agents` shows as Working, Needs input and Ready for
 review, over every background job on this machine (~/.claude/jobs/*/state.json): state `working`; state `blocked`;
@@ -67,7 +67,7 @@ runs: a live process, and a job that is not done); new is the live count of sess
 active in the last 12 hours with no row there (see sweep). To pick your own format, set SESSION_GUIDE_TITLE (for
 hooks: in settings.json "env") with {working}, {needs}, {review} and {background} (or {needs_note}, {review_note}
 and {background_note}: " · 2 need you", " · 3 to review", " · 1 in background", empty at 0), {managed}, {watched}, {active}, {new} and {tracked} (managed +
-watched) placeholders, {idle_note} (" · 15 idle 4d" when the last audit found decided work with no worker, else empty; or
+watched) placeholders, {id} (this session's id8, as claude-top's ID column shows it), {idle_note} (" · 15 idle 4d" when the last audit found decided work with no worker, else empty; or
 {idle} and {oldest} on their own), {held_note} (" · 🧠 4.1 GB held" when closed sessions still hold more than
 SESSION_GUIDE_HELD_GB, default 1, else empty; or {held_gb} on its own: "4.1"), plus {slug} (the ledger's folder name) and {host} (this machine's short host name), which tell two
 guides apart when Remote Control shows another machine's sessions too. A format without them still works. Avoid `*`: some title tools strip markdown. Keep
@@ -80,9 +80,9 @@ Every title kind has its own color, so the agents view reads at a glance:
 
     🟥🟥 Sessions Manager (...) 🟥🟥              the active guide
     🎟️🎟️ Sessions Manager (retired) 🎟️🎟️         a retired guide (no pale red square exists; closest)
-    ⬜⬜ design spike · Reading the diff          a WATCHED session: not managed, only watched
-    🟦🟦 notes cleanup · Tidying the index        an ACTIVE session: running, not managed or watched
-    🟧🟧 (g) billing lead · Waiting on CI         a MANAGED (guided) session
+    ⬜⬜ [5c1d22aa] design spike · Reading the diff          a WATCHED session: not managed, only watched
+    🟦🟦 [0e9b7f13] notes cleanup · Tidying the index        an ACTIVE session: running, not managed or watched
+    🟧🟧 (g) [3fa9c1d0] billing lead · Waiting on CI         a MANAGED (guided) session
 
 A retired guide (one that handed over to a new guide) gets RETIRED_TITLE instead, on its next prompt and from then on
 (override: SESSION_GUIDE_RETIRED_TITLE). Its marker holds `retired`, so the hook can't turn it red again, and on every
@@ -203,10 +203,10 @@ import socket
 import sys
 import time
 
-TITLE = ("\U0001f7e5\U0001f7e5 Sessions Manager \u00b7 {slug} ({working} working{needs_note}{review_note}{background_note}"
+TITLE = ("\U0001f7e5\U0001f7e5 Sessions Manager [{id}] \u00b7 {slug} ({working} working{needs_note}{review_note}{background_note}"
          " \u00b7 {managed} managed \u00b7 {watched} watched"
          " \u00b7 {active} active \u00b7 {new} new{idle_note}{held_note}) \U0001f7e5\U0001f7e5")
-RETIRED_TITLE = ("\U0001f39f\ufe0f\U0001f39f\ufe0f Sessions Manager (retired)"
+RETIRED_TITLE = ("\U0001f39f\ufe0f\U0001f39f\ufe0f Sessions Manager [{id}] (retired)"
                  " \U0001f39f\ufe0f\U0001f39f\ufe0f")
 GUIDED_PREFIX = "\U0001f7e7\U0001f7e7 (g) "
 WATCHED_PREFIX = "\u2b1c\u2b1c "
@@ -217,6 +217,7 @@ GUIDED, UNGUIDED = "guided", "unguided"  # marker content for a MANAGED worker, 
 WATCHED, ACTIVE = "watched", "active"  # marker content for a WATCHED session and for an ACTIVE one
 WORKER_MARKERS = (GUIDED, WATCHED, ACTIVE, UNGUIDED)
 DONE = "done"  # marker content for a session the guide closed
+AGENTS_TIMEOUT = 2  # seconds for `claude agents --json` in the title's live counts
 LAUNCH_SETTLE_SECONDS = 3  # how long `launch` watches a new job for "exit 1 before init" (SESSION_GUIDE_LAUNCH_SETTLE)
 WORKING_QUIET_SECONDS = 120  # an interactive session whose transcript changed this recently is working
 IDLE_HOURS = 2  # a MANAGED or WATCHED session quiet this long has to settle
@@ -1101,13 +1102,16 @@ def active_prefix():
     return os.environ.get("SESSION_GUIDE_ACTIVE_PREFIX") or ACTIVE_PREFIX
 
 
+ID_TAG = re.compile(r"\[[0-9a-f]{8}\](?=\s|$)")  # "[7358b73d]": the session's id8, as claude-top's ID column shows it
 GUIDED_TAG = re.compile(r"\(g(?:\u00b7[^()\s]+)?\)")  # "(g)", or "(g·hub)" from a guide with a scope of its own
 
 
-def worker_title(content, current, icon="", old=()):
+def worker_title(content, current, icon="", old=(), sid=""):
     """The guided / watched / active / unguided / done title for `current`, or None when it is already right (or there is none
     yet). `icon` (its stream's) goes right after the prefix; it and the `old` ones come off wherever they are in front.
-    With no level (content None) and no icons the title is left alone."""
+    With `sid`, the session's id8 follows them as "[7358b73d]" (ID_TAG), early enough to survive the agents view's and
+    claude-top's truncation; an id tag in front always comes off first, and `unguided` gets none. With no level
+    (content None) and no icons the title is left alone."""
     if content is None and not icon and not old:
         return None
     marks = [guided_prefix().strip(), watched_prefix().strip(), active_prefix().strip(), GUIDED_PREFIX.strip(),
@@ -1118,10 +1122,13 @@ def worker_title(content, current, icon="", old=()):
         tag = GUIDED_TAG.match(bare)
         mark = next((m for m in marks if m and bare.startswith(m)), None) or tag and tag.group()
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
+        tagged = ID_TAG.match(bare)
+        mark = mark or tagged and tagged.group()
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
-    bare = icon + " " + bare if icon and bare else bare
+    front = (icon + " " if icon else "") + ("[%s] " % sid[:8] if sid and content not in (UNGUIDED,) else "")
+    bare = front + bare if bare else bare
     want = {GUIDED: guided_prefix() + bare, WATCHED: watched_prefix() + bare, ACTIVE: active_prefix() + bare,
             DONE: done_prefix() + bare}.get(content, bare)
     return want if bare and want != current else None
@@ -1138,14 +1145,14 @@ def title_icons(session_id):
 def title_for(session_id, current=""):
     content = marker_content(session_id)
     if content in WORKER_MARKERS + (DONE, None):
-        return worker_title(content, current, *title_icons(session_id))
+        return worker_title(content, current, *title_icons(session_id), sid=session_id)
     if content == RETIRED:
-        return os.environ.get("SESSION_GUIDE_RETIRED_TITLE") or RETIRED_TITLE
+        return (os.environ.get("SESSION_GUIDE_RETIRED_TITLE") or RETIRED_TITLE).replace("{id}", session_id[:8])
     ledger = os.path.expanduser(content)
     found = counts(ledger, session_id)
     if found is None:
         return None
-    found = dict(found, slug=os.path.basename(os.path.dirname(os.path.abspath(ledger))),
+    found = dict(found, id=session_id[:8], slug=os.path.basename(os.path.dirname(os.path.abspath(ledger))),
                  host=socket.gethostname().split(".")[0], **held_fields())
     return away_title((os.environ.get("SESSION_GUIDE_TITLE") or TITLE).format(**found), ledger)
 
@@ -1499,16 +1506,15 @@ def job_buckets():
     working: state `working` (its Working list); needs: state `blocked` (Needs input); review: state `done` while a
     process still holds the session and its worktree exists (Ready for review: claude-top's merge_live uses the same
     rule); background: the other `done` jobs whose live process still runs a background task (background_busy), which
-    the agents view lists as Completed though they are not finished. Read from ~/.claude/jobs/*/state.json, the agents
-    view's own source, so the title agrees with it."""
+    the agents view lists as Completed though they are not finished. The states come from `claude agents --json` (the
+    view's own live list; state.json catches up later), else from ~/.claude/jobs/*/state.json; the worktree and the
+    tasks in flight always come from state.json."""
     found, live = dict(working=0, needs=0, review=0, background=0), None
-    for path in glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json")):
-        try:
-            with open(path) as f:
-                info = json.load(f)
-        except (OSError, ValueError):
-            continue
-        state = info.get("state") if isinstance(info, dict) else None
+    listed = agents_json()
+    for info in (listed if listed is not None else all_job_states()):
+        if listed is not None:
+            info = dict(job_info(info.get("sessionId") or ""), state=info.get("state"), sessionId=info.get("sessionId"))
+        state = info.get("state")
         if state == "working":
             found["working"] += 1
         elif state == "blocked":
@@ -1522,6 +1528,37 @@ def job_buckets():
                 found["review"] += 1
             elif background_busy(info):
                 found["background"] += 1
+    return found
+
+
+def agents_json():
+    """`claude agents --json` (the live sessions, as the agents view shows them) as a list, or None when it can't be
+    run in AGENTS_TIMEOUT seconds (no claude on PATH, an older one). SESSION_GUIDE_AGENTS=0 skips it, and so does a
+    CLAUDE_CONFIG_DIR other than ~/.claude (tests, a second profile): the list would not be that folder's."""
+    import subprocess
+    own = os.environ.get("CLAUDE_CONFIG_DIR")
+    if os.environ.get("SESSION_GUIDE_AGENTS", "1") == "0" or (
+            own and os.path.realpath(own) != os.path.realpath(os.path.expanduser("~/.claude"))):
+        return None
+    try:
+        out = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, timeout=AGENTS_TIMEOUT)
+        rows = json.loads(out.stdout) if out.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else None
+
+
+def all_job_states():
+    """Every readable ~/.claude/jobs/*/state.json, as dicts."""
+    found = []
+    for path in glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json")):
+        try:
+            with open(path) as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(info, dict):
+            found.append(info)
     return found
 
 
@@ -2383,6 +2420,8 @@ def cmd_launch(args):
     if failed:
         print("FAILED: job [%s] ended before it started: %s. Nothing runs; fix the arguments and launch again%s."
               % (printed, failed, ", then close [%s] with `done %s`" % (sid[:8], sid[:8]) if sid else ""))
+        print("Take its row out of the agents view (a Bash call of its own; it has no worktree, nothing is lost): "
+              "claude rm %s" % printed)
         return 1
     if not sid:
         print("launched [%s] but found no full session id for it in 5 s: run `python3 %s %s %s` now"
@@ -2509,7 +2548,7 @@ def launch_named(extra, level, stream, before, args):
             icon = streams.read(stream[0]).get(stream[1], {}).get("icon", "") if streams.enabled() else ""
         except Exception:
             icon = ""
-    title = worker_title(level, bare, icon) or bare
+    title = worker_title(level, bare, icon, sid=resumed if len(resumed) >= 8 else "") or bare
     if not name:
         print("naming it %r%s: no --name was passed" % (title, how))
         return ["--name", title] + extra
@@ -2799,7 +2838,7 @@ def retitle_stopped_job(session_id, content=DONE):
         if session_alive(session_id):
             return ("its process is still running: its title changes on its next prompt (send it CLOSE), or at a guide's "
                     "next prompt after the process ends")
-        name = worker_title(content, state["name"], *title_icons(session_id))
+        name = worker_title(content, state["name"], *title_icons(session_id), sid=session_id)
         if not name:
             return None
         state["name"] = name
@@ -2828,7 +2867,7 @@ def settle_closed():
         except (OSError, ValueError):
             continue
         if state.get("sessionId") != sid or not worker_title(
-                DONE, state.get("name") or "", *title_icons(sid)):
+                DONE, state.get("name") or "", *title_icons(sid), sid=sid):
             continue
         if not session_alive(sid):
             retitle_stopped_job(sid)
@@ -2955,8 +2994,9 @@ def sync_session_titles(session_id, content):
             before = json.dumps(state)
             if content in WORKER_MARKERS + (DONE, None):
                 icons = title_icons(session_id)
-                state["origin"] = worker_title(content, state.get("origin") or "", *icons) or state.get("origin") or ""
-                last_set = worker_title(content, state.get("last_set") or "", *icons)
+                state["origin"] = (worker_title(content, state.get("origin") or "", *icons, sid=session_id)
+                                   or state.get("origin") or "")
+                last_set = worker_title(content, state.get("last_set") or "", *icons, sid=session_id)
                 if last_set:  # a resume restores last_set; keep the old one known, so it isn't read as a rename
                     state["history"] = (state.get("history") or []) + [last_set]
                     state["pinned"] = pin(state, last_set)

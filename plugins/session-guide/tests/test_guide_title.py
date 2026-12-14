@@ -90,7 +90,7 @@ class GuideTitleBase(unittest.TestCase):
                if k not in ("CLAUDE_CODE_SESSION_ID", "SESSION_GUIDE_TITLE", "SESSION_GUIDE_GUIDED_PREFIX",
                             "SESSION_GUIDE_DONE_PREFIX", "SESSION_GUIDE_WATCHED_PREFIX", "SESSION_GUIDE_ACTIVE_PREFIX",
                             "SESSION_GUIDE_NEW_SESSION_MINUTES", "SESSION_GUIDE_SLEEP_HOURS")}
-        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0",  # never the network, nor ~/.claude.json
+        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0", SESSION_GUIDE_AGENTS="0",  # never the network, nor ~/.claude.json
                    SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull,  # nor this machine's memory and processes
                    SESSION_GUIDE_FINISHED_HOURS="0",  # the finished paragraph is tested in test_guide_finished
                    SESSION_GUIDE_SETTLE_HOURS="0")  # no closed-session watcher lingers after a test; the watcher tests turn it on
@@ -542,6 +542,20 @@ class GuideTitleTest(GuideTitleBase):
         self.assertIn("(2 working · 1 need you · 1 to review · 1 in background · 2 managed · 1 watched",
                       self.guide_title())
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/1/1")
+
+    def test_the_live_states_come_from_claude_agents_json_first(self):
+        """state.json lags the agents view: a job it still calls done can already be working again."""
+        ids = ["8888880%d-0000-4000-8000-000000000000" % n for n in range(3)]
+        for sid in ids:
+            self.run_job(sid, state="done")
+        listed = [dict(sessionId=ids[0], state="working"), dict(sessionId=ids[1], state="blocked"),
+                  dict(sessionId=ids[2], state="done")]
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg), mock.patch.object(gt, "agents_json",
+                                                                                         return_value=listed):
+            self.assertEqual(gt.job_buckets(), dict(working=1, needs=1, review=0, background=0))
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
+            self.assertIsNone(gt.agents_json())  # another config folder: never the real agents list
+            self.assertEqual(gt.job_buckets()["working"], 0)  # state.json says done for all three
 
     def test_a_done_worker_with_a_background_task_is_still_working(self):
         billing = "3fa9c100-0000-4000-8000-000000000000"

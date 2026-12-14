@@ -24,6 +24,14 @@ All notable changes to this project are documented here. The format is based on
 - `launch -- --resume <id>` names the resumed worker with its prefix and icon like a new one (from --name, its brief,
   its Sessions row, else its last title), instead of letting it come back under its old auto title.
 
+- **Every title the plugin sets carries the session's 8-character id**, as claude-top's ID column and `claude attach`
+  show it: right after the level prefix and stream icon ("🟧🟧 (g·hub) 🏠 [7358b73d] stage 1 deploy-day pack"), so it
+  survives the agents view's and claude-top's truncation of long names. The guide: "🟥🟥 Sessions Manager [8ac54e54] ·
+  hub (…)"; a retired guide: "🎟️🎟️ Sessions Manager [8ac54e54] (retired)". `unguided` takes it off with the prefix.
+  New placeholder {id} for SESSION_GUIDE_TITLE (and SESSION_GUIDE_RETIRED_TITLE).
+- A launch that FAILED also prints `claude rm <id8>`, which takes its dead row out of the agents view.
+- The live counts read `claude agents --json` first (the view's own list; state.json lags it), else state.json.
+
 ### Fixed
 - `launch` refuses several flags glued into one argument ("--disallowedTools A B --mcp-config x", what zsh passes for
   an unquoted $FLAGS) with the fix to use, instead of starting a job that dies with "unknown option".

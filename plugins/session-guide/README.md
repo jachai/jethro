@@ -136,11 +136,11 @@ One color per kind of session, so the agents view reads at a glance:
 
 | Title | Session |
 |---|---|
-| `🟥🟥 Sessions Manager · release-guide (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new) 🟥🟥` | The active guide |
+| `🟥🟥 Sessions Manager [8ac54e54] · release-guide (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new) 🟥🟥` | The active guide |
 | `🎟️🎟️ Sessions Manager (retired) 🎟️🎟️` | A retired guide |
-| `⬜⬜ design spike · Reading the diff` | WATCHED: the guide reads it but doesn't manage it |
-| `🟦🟦 notes cleanup · Tidying the index` | ACTIVE: running, neither managed nor watched |
-| `🟧🟧 (g) billing export lead · Waiting on CI` | MANAGED: guided, you don't need to go in |
+| `⬜⬜ [5c1d22aa] design spike · Reading the diff` | WATCHED: the guide reads it but doesn't manage it |
+| `🟦🟦 [0e9b7f13] notes cleanup · Tidying the index` | ACTIVE: running, neither managed nor watched |
+| `🟧🟧 (g) [3fa9c1d0] billing export lead · Waiting on CI` | MANAGED: guided, you don't need to go in |
 | `✅ search reindex lead · PR merged` | Closed by the guide |
 
 Unicode has no pale red square, so the retired guide's 🎟️ is the closest match, a dusty pink-red block. Its look
@@ -151,7 +151,7 @@ varies by platform; override it with `SESSION_GUIDE_RETIRED_TITLE`.
 The guide keeps one title, so you can always find it in the agents view:
 
 ```
-🟥🟥 Sessions Manager · release-guide (3 working · 1 need you · 2 to review · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥
+🟥🟥 Sessions Manager [8ac54e54] · release-guide (3 working · 1 need you · 2 to review · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥
 ```
 
 `release-guide` is the ledger's slug (its folder name), so two guides, say one per machine over Remote Control, read
@@ -160,7 +160,9 @@ review, read from the same job files, so the two agree; "1 in background" adds a
 while its process still runs a shell or agent task. need you, to review and in background are left out at 0. managed,
 watched and active count the ledger's rows at those levels, working or not; an ACTIVE row counts only while its
 session still runs. If you set `SESSION_GUIDE_TITLE`, add `{working} working{needs_note}{review_note}{background_note}`
-to it, or your title keeps the old counts. new is the count of sessions active in the
+to it, or your title keeps the old counts. `[8ac54e54]` is the session's 8-character id, the one claude-top's ID
+column and `claude attach` use; every title the plugin sets carries it right after the prefix and stream icon, so it
+survives the agents view's and claude-top's truncation. new is the count of sessions active in the
 last 12 h that have no ledger row yet, counted live on every prompt. "15 idle 4d" appears when the audit (below) finds
 decided work with no worker: how many items, and the oldest one's age. At start the
 guide runs
@@ -182,7 +184,7 @@ a guard prompt, the guide hands you `! claude stop <id>` instead.
 
 ### Guided and watched sessions
 
-Every MANAGED session's title starts with `🟧🟧 (g) `, for example `🟧🟧 (g) billing export lead · Waiting on CI`. Those are
+Every MANAGED session's title starts with `🟧🟧 (g) `, for example `🟧🟧 (g) [3fa9c1d0] billing export lead · Waiting on CI`. Those are
 the sessions you don't need to go into; a session without it may need you. `/session-guide join` and the guide run
 `guide_title.py guided <id>`, and the same hook puts the prefix in front of the session's own title. It never doubles
 up, it survives renames and focus updates, and it stays through DONE until the guide closes the session.

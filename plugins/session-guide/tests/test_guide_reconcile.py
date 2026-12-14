@@ -67,7 +67,7 @@ class ReconcileBase(unittest.TestCase):
                                                                  "SESSION_GUIDE_CLAUDE", "SESSION_GUIDE_GUIDED_PREFIX",
                                                                  "SESSION_GUIDE_WATCHED_PREFIX")}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_AUDIT_HOURS="0", SESSION_GUIDE_FOLLOWUP_HOURS="0",
-                   SESSION_GUIDE_GH="0", PYTHONDONTWRITEBYTECODE="1",
+                   SESSION_GUIDE_GH="0", SESSION_GUIDE_AGENTS="0", PYTHONDONTWRITEBYTECODE="1",
                    SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull)  # macOS python caches bytecode under HOME
         self.env = mock.patch.dict(os.environ, env, clear=True)
         self.env.start()
