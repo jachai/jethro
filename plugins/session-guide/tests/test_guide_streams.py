@@ -356,7 +356,8 @@ class TitleTest(Case):
                          "🟧🟧 (g) [3fa9c100] [deadbeef] verify release")
         self.assertEqual(gt.worker_title(gt.GUIDED, "(g) [deadbeef] verify release", sid=LEAD),
                          "🟧🟧 (g) [3fa9c100] [deadbeef] verify release")
-        self.assertEqual(gt.worker_title(None, "✅ [deadbeef] lead", "", ("✅",)), "lead")  # a predecessor's tag
+        self.assertEqual(gt.worker_title(None, "✅ [deadbeef] lead", "", ("✅",)), "[deadbeef] lead")  # not its own
+        self.assertEqual(gt.worker_title(None, "✅ [deadbeef] lead", "", ("✅",), sid="deadbeef-1"), "lead")  # its own
 
     def test_a_scoped_tag_is_a_level_mark(self):
         for now in ("🟧🟧 (g·hub) x", "(g·hub) x", "✅ 🟧🟧 (g·hub) x"):

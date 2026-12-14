@@ -25,14 +25,14 @@ All notable changes to this project are documented here. The format is based on
 - `launch -- --resume <id>` names the resumed worker with its prefix and icon like a new one (from --name, its brief,
   its Sessions row, else its last title), instead of letting it come back under its old auto title.
 
-- **Every level title the plugin sets carries the session's 8-character id**, as claude-top's ID column and `claude attach`
+- **Every default level title the plugin sets carries the session's 8-character id**, as claude-top's ID column and `claude attach`
   show it: right after the level prefix and stream icon ("🟧🟧 (g·hub) 🏠 [7358b73d] stage 1 deploy-day pack"), so it
   survives the agents view's and claude-top's truncation of long names. The guide: "🟥🟥 Sessions Manager [8ac54e54] ·
   hub (…)"; a retired guide: "🎟️🎟️ Sessions Manager [8ac54e54] (retired)". `unguided` takes it off with the prefix, and a session with no level
   gets none; a custom SESSION_GUIDE_TITLE or SESSION_GUIDE_RETIRED_TITLE shows it only where it puts {id}. Only the session's own tag comes off wherever
   it is, so it is never doubled; a user's own "[deadbeef] fix" stays.
   New placeholder {id} for SESSION_GUIDE_TITLE (and SESSION_GUIDE_RETIRED_TITLE).
-- A new job that FAILED before init also prints `claude rm <id8>`, which takes its dead row out of the agents view.
+- A new job that printed its id and then FAILED before init (state `failed`, no worktree) also prints `claude rm <id8>`, which takes its dead row out of the agents view.
   That is the only `claude rm` the plugin prints: a failed `--resume` / `--continue` keeps its session (its level is
   set back), a nonzero exit whose job did not fail says to check it, closing a finished session (`done`, `done --closable`) only stops it
   (`claude stop`, so it goes to Completed and stays resumable), and `retire` now prints the `claude stop` line for a

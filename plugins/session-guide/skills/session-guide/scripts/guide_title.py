@@ -728,8 +728,7 @@ def working_workers(ledger, session_id=""):
         seen = last_write(rid) if level == "MANAGED" and rid not in closed and rid != session_id[:6].lower() else None
         info = job_info(seen[0]) if seen else {}
         state = info.get("state") or ""
-        busy = state == "working" or (state == "done" and background_busy(info))
-        if seen and (busy or (not state and seen[1] < WORKING_QUIET_SECONDS)) and session_alive(seen[0]):
+        if seen and (job_busy(info) or (not state and seen[1] < WORKING_QUIET_SECONDS)) and session_alive(seen[0]):
             found.append(dict(id=rid, session=cell))
     return found
 
@@ -1117,26 +1116,21 @@ def worker_title(content, current, icon="", old=(), sid=""):
     """The guided / watched / active / unguided / done title for `current`, or None when it is already right (or there is none
     yet). `icon` (its stream's) goes right after the prefix; it and the `old` ones come off wherever they are in front.
     With `sid`, the session's id8 follows them as "[7358b73d]" (ID_TAG), early enough to survive the agents view's and
-    claude-top's truncation. The session's own tag comes out wherever it is, so it is never doubled; any other id-like
-    tag stays (a user's "(g) [deadbeef] fix"), except that with no `sid` one right after a level mark or icon comes off
-    (a predecessor's own tag, for naming its successor); only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
+    claude-top's truncation. Only the session's own tag comes off, wherever it is, so it is never doubled and a user's
+    "(g) [deadbeef] fix" keeps its own (predecessor_name passes the predecessor's id to drop its tag); only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
     marker. With no level (content None) and no icons the title is left alone."""
     if content is None and not icon and not old:
         return None
     marks = [guided_prefix().strip(), watched_prefix().strip(), active_prefix().strip(), GUIDED_PREFIX.strip(),
              WATCHED_PREFIX.strip(), ACTIVE_PREFIX.strip(), "\U0001f7e7\U0001f7e7", "(g)"] + [done_prefix().strip()] * (content == DONE)
     icons = [i for i in (icon,) + tuple(old) if i]
-    bare, after_mark = current, False
+    bare = current
     while True:
         tag = GUIDED_TAG.match(bare)
         mark = next((m for m in marks if m and bare.startswith(m)), None) or tag and tag.group()
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
         tagged = ID_TAG.match(bare)
-        own = tagged and sid and tagged.group() == "[%s]" % sid[:8]
-        if not mark and tagged and (own or (after_mark and not sid)):
-            mark, after_mark = tagged.group(), False  # with no sid, one stray tag (a predecessor's) right after a mark
-        elif mark:
-            after_mark = True
+        mark = mark or (tagged and sid and tagged.group() == "[%s]" % sid[:8] and tagged.group())
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
@@ -1558,7 +1552,8 @@ def agents_json():
     if os.environ.get("SESSION_GUIDE_AGENTS", "1") == "0" or (
             own and os.path.realpath(own) != os.path.realpath(os.path.expanduser("~/.claude"))):
         return None
-    left = AGENTS_TIMEOUT if hook_left() is None else min(AGENTS_TIMEOUT, hook_left())
+    left = hook_left()
+    left = AGENTS_TIMEOUT if left is None else min(AGENTS_TIMEOUT, left)
     if left < 0.2:  # the hook's budget is spent: state.json answers at once
         return None
     try:
@@ -1571,8 +1566,14 @@ def agents_json():
 
 def all_job_states():
     """Every readable ~/.claude/jobs/*/state.json, as dicts."""
-    folders = glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json"))
-    return [info for info in (job_info(os.path.basename(os.path.dirname(p))) for p in folders) if info]
+    found = (read_state(p) for p in glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json")))
+    return [info for info in found if info is not None]
+
+
+def job_busy(info):
+    """True when a job is at work: state `working`, or `done` with a background task in flight (background_busy)."""
+    state = info.get("state") if isinstance(info, dict) else None
+    return state == "working" or (state == "done" and background_busy(info))
 
 
 def background_busy(info):
@@ -1587,14 +1588,19 @@ def background_busy(info):
     return bool(flight.get("tasks") or flight.get("queued")) and any(k not in PASSIVE_TASKS for k in kinds)
 
 
+def read_state(path):
+    """A state.json file as a dict, or None when it is missing, unreadable or not an object."""
+    try:
+        with open(path) as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return info if isinstance(info, dict) else None
+
+
 def job_info(session_id):
     """The job's state.json as a dict, or {} for a session with no job (interactive) or an unreadable one."""
-    try:
-        with open(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) as f:
-            info = json.load(f)
-        return info if isinstance(info, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return read_state(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) or {}
 
 
 def job_state(session_id):
@@ -1616,12 +1622,11 @@ def settle_status(ledger, session_id="", idle_hours=IDLE_HOURS):
             unsettled.append(dict(id=rid, session=cell, level=level, idle=None, state=""))
             continue
         sid, idle = seen
-        content, state = marker_content(sid), job_state(sid)
+        content, info = marker_content(sid), job_info(sid)
         if content is not None and content not in WORKER_MARKERS:  # a guide: guides settle by handing over
             continue
-        busy = session_alive(sid) and (state == "working" or (state == "done" and background_busy(job_info(sid))))
-        if idle >= idle_hours * 3600 and not busy:
-            unsettled.append(dict(id=rid, session=cell, level=level, idle=idle, state=state))
+        if idle >= idle_hours * 3600 and not (job_busy(info) and session_alive(sid)):  # the cheap check first
+            unsettled.append(dict(id=rid, session=cell, level=level, idle=idle, state=info.get("state") or ""))
     for rid, row in rows.items():
         if not row["owed"] and (rid in closed or levels.get(rid, ("", ""))[0] not in ("MANAGED", "WATCHED", "ACTIVE")):
             continue
@@ -2411,7 +2416,12 @@ def cmd_launch(args):
     if resumed:
         write_marker(sid, level)  # before the command: the resumed session's first tool call already sees it
         put_on_stream(stream, sid)
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    try:
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    except OSError as error:
+        if resumed:
+            restore_marker(sid, was)
+        raise SystemExit("could not run %s: %s; nothing started" % (command[0], error))
     printed = None
     for line in proc.stdout:
         sys.stdout.write(line)
@@ -2421,8 +2431,10 @@ def cmd_launch(args):
             printed = found.group(1)
             if not (sid and sid.startswith(printed)):
                 sid = full_id(printed)
-                if sid:
-                    was = marker_content(sid) if resuming else was  # --continue: known only now
+                was = marker_content(sid) if sid and resuming else was  # --continue: known only now
+                if sid and resuming and was not in (None,) + WORKER_MARKERS:
+                    print("[%s] is a guide or closed: it keeps its level, not marked %s" % (sid[:8], level))
+                elif sid:
                     write_marker(sid, level)  # now, while the worker's first model call is still in flight
                     put_on_stream(stream, sid)
     code = proc.wait()
@@ -2433,17 +2445,21 @@ def cmd_launch(args):
             code, "[%s] did not start: its level is set back; resume it again" % sid[:8] if resumed else "nothing marked for it"))
         return code or 1
     failed = launch_failure(printed)
-    if (failed or code) and resuming:
-        if sid:  # its level goes back to what it was; the session itself never started
-            restore_marker(sid, was)
-        print("FAILED: the resume of [%s] ended before it started: %s. Its level is set back and the session stays "
-              "resumable (do not remove it): fix the arguments and resume it again."
-              % (sid[:8] if sid else printed, failed or "claude exited %d" % code))
-        return 1
     if code and not failed:
         print("claude exited %d after printing job [%s], whose state does not say failed: check it with peek.py before "
               "doing anything to it." % (code, printed))
         return code
+    if failed and resuming:
+        if sid:  # its level goes back to what it was; the session itself never started
+            restore_marker(sid, was)
+        print("FAILED: the resume of [%s] ended before it started: %s. Its level is set back and the session stays "
+              "resumable (do not remove it): fix the arguments and resume it again."
+              % (sid[:8] if sid else printed, failed))
+        return 1
+    tree = job_info(printed).get("worktreePath") if failed else None
+    if failed and tree and os.path.isdir(tree):
+        print("FAILED: job [%s] ended: %s. It has a worktree (%s): look at it before removing anything." % (printed, failed, tree))
+        return 1
     if failed:
         print("FAILED: job [%s] ended before it started: %s. Nothing runs; fix the arguments and launch again%s."
               % (printed, failed, ", then close [%s] with `done %s`" % (sid[:8], sid[:8]) if sid else ""))
@@ -2905,7 +2921,7 @@ def settle_closed():
             retitle_stopped_job(sid)
         else:
             watch_closed(sid)  # a plain title included: the check mark lands the moment its process ends
-            if worker_title(UNGUIDED, state["name"]):  # it has a prefix to take off
+            if worker_title(UNGUIDED, state["name"], sid=sid):  # it has a prefix to take off
                 held.append(sid)
     return sorted(held)
 
@@ -3036,7 +3052,7 @@ def sync_session_titles(session_id, content):
                 # `launch -- --name X` makes Claude Code set the bare name after our prefixed title: that flip must read
                 # as ours, not as a rename the plugin adopts as the origin (and so loses the icon for good)
                 for n, title in enumerate((state["origin"], state.get("last_set") or "")):
-                    bare = worker_title(None, title, "", (icons[0],) + icons[1] + ("\0",))  # "\0": strip with no icons
+                    bare = worker_title(None, title, "", (icons[0],) + icons[1] + ("\0",), sid=session_id)  # "\0": strip with no icons
                     if n == 0:  # what a manual rename keeps in front of the new name: the prefix and stream icon
                         front = title[:-len(bare)] if bare and title.endswith(bare) else ""
                         state["decoration"] = front if front and not front[-1].isalnum() else ""

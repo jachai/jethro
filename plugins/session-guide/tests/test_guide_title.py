@@ -564,8 +564,8 @@ class GuideTitleTest(GuideTitleBase):
             self.assertEqual(gt.job_buckets()["working"], 0)  # state.json says done for all three
 
     def test_claude_agents_json_never_outruns_the_hook(self):
-        env = dict({k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}, SESSION_GUIDE_AGENTS="1",
-                   SESSION_GUIDE_HOOK_SECONDS="4", HOME=self.cfg)
+        env = dict(os.environ, SESSION_GUIDE_AGENTS="1", SESSION_GUIDE_HOOK_SECONDS="4", HOME=self.cfg,
+                   CLAUDE_CONFIG_DIR=os.path.join(self.cfg, ".claude"))  # the default profile of a made-up home
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(gt, "HOOK_STARTED", [time.time() - 3600]), \
                 mock.patch("subprocess.run") as run:
             self.assertIsNone(gt.agents_json())  # the hook's time is spent: state.json answers instead

@@ -691,7 +691,7 @@ class LaunchTest(ReconcileBase):
         fake = os.path.join(self.cfg, "fake_claude.py")
         with open(fake, "w") as f:
             f.write(FAKE_CLAUDE)
-        env = dict(dict(SESSION_GUIDE_LAUNCH_SETTLE="0.3"), **env)
+        env = dict(dict(SESSION_GUIDE_LAUNCH_SETTLE="0.3", FAKE_EXIT="0"), **env)
         r = self.script("launch", *args, SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), FAKE_SID=self.SID, **env)
         with open(os.path.join(self.cfg, "fake-claude.json")) as f:
             return r, json.load(f)
