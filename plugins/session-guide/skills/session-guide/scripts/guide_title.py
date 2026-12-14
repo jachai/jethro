@@ -1130,8 +1130,9 @@ def worker_title(content, current, icon="", old=(), sid=""):
         mark = next((m for m in marks if m and bare.startswith(m)), None) or tag and tag.group()
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
         tagged = ID_TAG.match(bare)
-        if not mark and tagged and sid and tagged.group() == "[%s]" % sid[:8]:
-            mark = tagged.group()  # its own id tag; another session's tag is part of the title
+        own = "[%s]" % sid[:8] if sid else ""
+        if not mark and tagged and tagged.group() == own:
+            mark = own  # its own id tag; another session's tag is part of the title
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
@@ -2456,19 +2457,19 @@ def cmd_launch(args):
         print("claude exited %d without printing a session id; %s" % (
             code, "[%s] did not start: its level is set back; resume it again" % sid[:8] if resumed else "nothing marked for it"))
         return code or 1
-    failed = launch_failure(printed)
+    failed, job = launch_failure(printed)
     if code and not failed:
         print("claude exited %d after printing job [%s], whose state does not say failed: check it with peek.py before "
               "doing anything to it." % (code, printed))
         return code
     if failed and resuming:
-        if sid:  # its level goes back to what it was; the session itself never started
+        if sid and not refused:  # its level goes back to what it was; the session itself never started
             restore_marker(sid, was)
         print("FAILED: the resume of [%s] ended before it started: %s. Its level is set back and the session stays "
               "resumable (do not remove it): fix the arguments and resume it again."
               % (sid[:8] if sid else printed, failed))
         return 1
-    tree = live_worktree(job_info(printed)) if failed else ""
+    tree = live_worktree(job)  # the same record the failure was read from
     if failed and tree:
         print("FAILED: job [%s] ended: %s. It has a worktree (%s): look at it before removing anything." % (printed, failed, tree))
         return 1
@@ -2527,16 +2528,15 @@ def joined_flags(extra):
 
 
 def launch_failure(id8):
-    """The job's detail when `claude --bg` printed an id but the job ended before it started (state `failed`, as in
-    "exit 1 before init - error: unknown option ..."), watched for SESSION_GUIDE_LAUNCH_SETTLE seconds (default 3);
-    else "". Such a job shows in the agents view as a completed row with no prefix, so it must not read "launched"."""
+    """(detail, job state) when `claude --bg` printed an id but the job's state is `failed` (most often "exit 1 before
+    init - error: unknown option ..."), watched for SESSION_GUIDE_LAUNCH_SETTLE seconds (default 3); else ("", {}). Such a job shows in the agents view as a completed row with no prefix, so it must not read "launched"."""
     end = time.time() + env_number("SESSION_GUIDE_LAUNCH_SETTLE", LAUNCH_SETTLE_SECONDS)
     while True:
         info = job_info(id8)
         if info.get("state") == "failed":
-            return str(info.get("detail") or "state failed").strip()
+            return str(info.get("detail") or "state failed").strip(), info
         if time.time() >= end:
-            return ""
+            return "", {}
         time.sleep(0.1)
 
 
@@ -2920,8 +2920,9 @@ def settle_closed():
     """Finish `done` for every closed session whose job still has its old name: rename it if its process has ended.
 
     `done` can't rename a session a process still holds, and a closed session never gets another prompt on its own, so
-    the rename has to be retried. Returns the ids a running process holds at a colored title; only a prompt can change
-    those. One with a plain title isn't returned, since a check mark isn't worth a turn: it is renamed when it ends."""
+    the rename has to be retried. Returns the ids a running process holds at a title with something to take off (a
+    prefix, or only the session's own [id8] tag); only a prompt can change those. One with nothing to take off
+    isn't returned, since a check mark isn't worth a turn: it is renamed when it ends."""
     held = []
     for path in glob.glob(os.path.join(config_dir(), "session-guide", "guides", "*")):
         sid = os.path.basename(path)

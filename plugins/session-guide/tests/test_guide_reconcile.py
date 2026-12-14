@@ -668,7 +668,7 @@ log = {"argv": sys.argv[1:], "at_start": seen()}
 if "--resume" not in sys.argv or os.environ.get("FAKE_FAIL"):
     os.makedirs(os.path.join(cfg, "jobs", sid[:8]), exist_ok=True)
     state = {"sessionId": sid, "state": "working"}
-    if os.environ.get("FAKE_FAIL"):  # the daemon's job dies before init, after `claude --bg` printed its id
+    if os.environ.get("FAKE_FAIL"):  # the job fails with the test's detail, after `claude --bg` printed its id
         state = {"sessionId": sid, "state": "failed", "detail": os.environ["FAKE_FAIL"]}
     json.dump(state, open(os.path.join(cfg, "jobs", sid[:8], "state.json"), "w"))
 print("backgrounded \u00b7 " + sid[:8], flush=True)

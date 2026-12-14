@@ -34,7 +34,7 @@ All notable changes to this project are documented here. The format is based on
   New placeholder {id} for SESSION_GUIDE_TITLE (and SESSION_GUIDE_RETIRED_TITLE).
 - A new job that printed its id and then FAILED before init (state `failed`, no worktree) also prints `claude rm <id8>`, which takes its dead row out of the agents view.
   That is the only `claude rm` the plugin prints: a failed `--resume` / `--continue` keeps its session (its level is
-  set back), a nonzero exit whose job did not fail, or a failure whose detail is not "before init", says to check it with peek.py, closing a finished session (`done`, `done --closable`) only stops it
+  set back), a nonzero exit whose job did not fail, or a new job with no worktree whose failure detail is not "before init", says to check it with peek.py, closing a finished session (`done`, `done --closable`) only stops it
   (`claude stop`, so it goes to Completed and stays resumable), and `retire` now prints the `claude stop` line for a
   retired guide to run once nothing forwards through it.
 - The live counts read `claude agents --json` first (the view's own list; state.json lags it), else state.json.
