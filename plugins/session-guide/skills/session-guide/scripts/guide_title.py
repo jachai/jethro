@@ -1110,8 +1110,9 @@ def worker_title(content, current, icon="", old=(), sid=""):
     """The guided / watched / active / unguided / done title for `current`, or None when it is already right (or there is none
     yet). `icon` (its stream's) goes right after the prefix; it and the `old` ones come off wherever they are in front.
     With `sid`, the session's id8 follows them as "[7358b73d]" (ID_TAG), early enough to survive the agents view's and
-    claude-top's truncation; an id tag in front always comes off first, and `unguided` gets none. With no level
-    (content None) and no icons the title is left alone."""
+    claude-top's truncation. An id tag in front always comes off first, and that session's own tag comes out wherever
+    it is, so it is never doubled; only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
+    marker. With no level (content None) and no icons the title is left alone."""
     if content is None and not icon and not old:
         return None
     marks = [guided_prefix().strip(), watched_prefix().strip(), active_prefix().strip(), GUIDED_PREFIX.strip(),
@@ -1127,7 +1128,9 @@ def worker_title(content, current, icon="", old=(), sid=""):
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
-    front = (icon + " " if icon else "") + ("[%s] " % sid[:8] if sid and content not in (UNGUIDED,) else "")
+    if sid and "[%s]" % sid[:8] in bare.split(" "):
+        bare = " ".join(word for word in bare.split(" ") if word != "[%s]" % sid[:8]).strip()
+    front = (icon + " " if icon else "") + ("[%s] " % sid[:8] if sid and content in (GUIDED, WATCHED, ACTIVE, DONE) else "")
     bare = front + bare if bare else bare
     want = {GUIDED: guided_prefix() + bare, WATCHED: watched_prefix() + bare, ACTIVE: active_prefix() + bare,
             DONE: done_prefix() + bare}.get(content, bare)

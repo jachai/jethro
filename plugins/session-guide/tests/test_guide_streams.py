@@ -343,6 +343,8 @@ class TitleTest(Case):
         self.billing()
         self.assertEqual(self.title(LEAD, "lead", SESSION_GUIDE_STREAM_ICONS="0"), "🟧🟧 (g) [3fa9c100] lead")
         self.assertIsNone(self.title(LEAD, "🟧🟧 (g) [3fa9c100] 🏠 lead", SESSION_GUIDE_STREAM_ICONS="0"))  # part of its name now
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 [3fa9c100] lead", SESSION_GUIDE_STREAM_ICONS="0"),
+                         "🟧🟧 (g) [3fa9c100] 🏠 lead")  # the tag moves to the front, never doubled
         self.stream("strip", LEAD, SESSION_GUIDE_STREAM_ICONS="0")
         self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 [3fa9c100] lead", SESSION_GUIDE_STREAM_ICONS="0"), "🟧🟧 (g) [3fa9c100] lead")
         with mock.patch.dict(os.environ, SESSION_GUIDE_STREAM_ICONS="0"):
@@ -373,7 +375,7 @@ class TitleTest(Case):
         self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🏠 lead")
         self.assertIsNone(self.title(LEAD, "🏠 lead"))
         self.assertIsNone(gt.marker_content(LEAD))
-        self.assertEqual(self.title(LEAD, "renamed"), "🏠 [3fa9c100] renamed")
+        self.assertEqual(self.title(LEAD, "renamed"), "🏠 renamed")  # no marker: no plugin level, so no id tag
 
     def test_a_guides_own_title_has_no_icon(self):
         gs.set_session(GUIDE, "billing", HOUSE)
@@ -415,7 +417,7 @@ class SessionTitlesTest(Case):
         self.billing()
         os.remove(gt.marker(LEAD))
         self.hook(LEAD, "lead")
-        self.assertEqual((self.state()["origin"], "off" in self.state()), ("🏠 [3fa9c100] lead", False))
+        self.assertEqual((self.state()["origin"], "off" in self.state()), ("🏠 lead", False))
 
     @unittest.skipUnless(os.path.isfile(TITLES), "session-titles is not next to this plugin")
     def test_the_icon_survives_its_48_character_cut(self):
