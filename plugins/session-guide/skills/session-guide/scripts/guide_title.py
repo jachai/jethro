@@ -670,7 +670,7 @@ def untracked(ledger, session_id="", hours=12):
                     or any(sid.startswith(k) for k in known)):
                 continue
             content = marker_content(sid)
-            if content is not None and content not in WORKER_MARKERS:  # closed, retired or a guide
+            if guide_or_closed(content):
                 continue
             entrypoint, title, started = transcript_facts(path)
             if not entrypoint.startswith("sdk"):  # `claude -p` runs are scripts, not sessions to manage
@@ -1130,7 +1130,8 @@ def worker_title(content, current, icon="", old=(), sid=""):
         mark = next((m for m in marks if m and bare.startswith(m)), None) or tag and tag.group()
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
         tagged = ID_TAG.match(bare)
-        mark = mark or (tagged and sid and tagged.group() == "[%s]" % sid[:8] and tagged.group())
+        if not mark and tagged and sid and tagged.group() == "[%s]" % sid[:8]:
+            mark = tagged.group()  # its own id tag; another session's tag is part of the title
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
@@ -1326,7 +1327,7 @@ def set_level(args, level, prefix):
     content = marker_content(sid)
     if content == DONE:
         raise SystemExit("%s is closed; a closed session gets no new level" % sid[:8])
-    if content is not None and content not in WORKER_MARKERS:
+    if guide_or_closed(content):
         raise SystemExit("%s is a guide%s; guides get no prefix" % (sid[:8], " (retired)" * (content == RETIRED)))
     write_marker(sid, level)
     print("%s is %s; %r goes before its title from its next prompt" % (sid[:8], level, prefix))
@@ -1535,12 +1536,22 @@ def job_buckets():
             live = live_session_ids() if live is None else live
             if info.get("sessionId") not in live:
                 continue
-            tree = info.get("worktreePath")
-            if tree and os.path.isdir(tree):
+            if live_worktree(info):
                 found["review"] += 1
             elif background_busy(info):
                 found["background"] += 1
     return found
+
+
+def live_worktree(info):
+    """The job's worktree path when that folder still exists, else "" (a removed or never-made worktree)."""
+    tree = info.get("worktreePath")
+    return tree if tree and os.path.isdir(tree) else ""
+
+
+def guide_or_closed(content):
+    """True for a marker no worker level replaces: a guide's (also retired) or a closed (done) session's."""
+    return content not in (None,) + WORKER_MARKERS
 
 
 def agents_json():
@@ -2405,7 +2416,7 @@ def cmd_launch(args):
     resuming = resumes(extra)  # an existing session (--resume, -r, --continue, -c): never claude rm it
     given = flag_value(extra + [""] if extra[-1].startswith("-") else extra, "--resume", "-r") if resuming else ""
     sid = resolve_session(given) if given else None
-    if sid and marker_content(sid) not in (None,) + WORKER_MARKERS:
+    if sid and guide_or_closed(marker_content(sid)):
         raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
     extra = launch_named(extra, level, stream, before, args, sid or "")
     extra = deny_tools(extra, ([] if args.allow_ask else ["AskUserQuestion"]) + (list(LEAN_DENIED) if args.lean else []))
@@ -2422,7 +2433,7 @@ def cmd_launch(args):
         if resumed:
             restore_marker(sid, was)
         raise SystemExit("could not run %s: %s; nothing started" % (command[0], error))
-    printed = None
+    printed, refused = None, False
     for line in proc.stdout:
         sys.stdout.write(line)
         sys.stdout.flush()
@@ -2432,7 +2443,8 @@ def cmd_launch(args):
             if not (sid and sid.startswith(printed)):
                 sid = full_id(printed)
                 was = marker_content(sid) if sid and resuming else was  # --continue: known only now
-                if sid and resuming and was not in (None,) + WORKER_MARKERS:
+                refused = bool(sid and resuming and guide_or_closed(was))
+                if refused:
                     print("[%s] is a guide or closed: it keeps its level, not marked %s" % (sid[:8], level))
                 elif sid:
                     write_marker(sid, level)  # now, while the worker's first model call is still in flight
@@ -2456,9 +2468,12 @@ def cmd_launch(args):
               "resumable (do not remove it): fix the arguments and resume it again."
               % (sid[:8] if sid else printed, failed))
         return 1
-    tree = job_info(printed).get("worktreePath") if failed else None
-    if failed and tree and os.path.isdir(tree):
+    tree = live_worktree(job_info(printed)) if failed else ""
+    if failed and tree:
         print("FAILED: job [%s] ended: %s. It has a worktree (%s): look at it before removing anything." % (printed, failed, tree))
+        return 1
+    if failed and "before init" not in failed:  # it may have run: only a job that never started is safe to remove
+        print("FAILED: job [%s] ended: %s. Check it with peek.py before doing anything to it." % (printed, failed))
         return 1
     if failed:
         print("FAILED: job [%s] ended before it started: %s. Nothing runs; fix the arguments and launch again%s."
@@ -2470,6 +2485,9 @@ def cmd_launch(args):
         print("launched [%s] but found no full session id for it in 5 s: run `python3 %s %s %s` now"
               % (printed, os.path.abspath(__file__), level, printed))
         return 1
+    if refused:  # --continue picked a guide or closed session: no level, so no Sessions row and no successor note
+        print("launched [%s]; a guide or closed session: not marked, no row" % sid[:8])
+        return 0
     said = "launched [%s] %s, marked %s the moment it started." % (sid[:8], sid, level)
     if not before:
         print("%s Give it its Sessions row now: | <title> [%s] | %s | ... |"
@@ -2921,7 +2939,8 @@ def settle_closed():
             retitle_stopped_job(sid)
         else:
             watch_closed(sid)  # a plain title included: the check mark lands the moment its process ends
-            if worker_title(UNGUIDED, state["name"], sid=sid):  # it has a prefix to take off
+            # it has something to take off: a prefix, or with sid also just its own [id8] tag (UNGUIDED drops both)
+            if worker_title(UNGUIDED, state["name"], sid=sid):
                 held.append(sid)
     return sorted(held)
 

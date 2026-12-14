@@ -774,6 +774,21 @@ class LaunchTest(ReconcileBase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("FAILED: job [e2e2e2e2] ended before it started: " + detail, r.stdout)
         self.assertNotIn("launched [", r.stdout)
+        self.assertIn("claude rm e2e2e2e2", r.stdout)
+
+    def test_a_failure_that_is_not_before_init_prints_no_rm(self):
+        r, log = self.launch("--", "You are 'x lead', go", FAKE_FAIL="exit 1 after 40 turns")  # it may have done work
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("FAILED: job [e2e2e2e2] ended: exit 1 after 40 turns. Check it with peek.py", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
+
+    def test_continue_onto_a_closed_session_keeps_its_level_and_asks_for_no_row(self):
+        gt.write_marker(self.SID, gt.DONE)
+        r, log = self.launch("--", "--continue")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("launched [e2e2e2e2]; a guide or closed session: not marked, no row", r.stdout)
+        self.assertNotIn("Sessions row", r.stdout)
+        self.assertEqual(gt.marker_content(self.SID), gt.DONE)
 
     def test_a_failed_resume_keeps_the_session_and_prints_no_rm(self):
         r, log = self.launch("--", "--resume", self.SID, "You are 'x lead', go", FAKE_FAIL="exit 1 before init")
