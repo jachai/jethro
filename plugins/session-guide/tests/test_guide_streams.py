@@ -351,6 +351,12 @@ class TitleTest(Case):
             self.assertIsNone(gs.context(self.ledger))
             self.assertEqual((gs.state_lines(self.ledger), gs.shown(self.ledger, "x [3fa9c1]")), ([], "x [3fa9c1]"))
 
+    def test_a_users_own_id_like_tag_is_kept(self):
+        self.assertEqual(gt.worker_title(gt.GUIDED, "[deadbeef] verify release", sid=LEAD),
+                         "🟧🟧 (g) [3fa9c100] [deadbeef] verify release")
+        self.assertEqual(gt.worker_title(gt.GUIDED, "🟧🟧 (g) [deadbeef] lead", sid=LEAD), "🟧🟧 (g) [3fa9c100] lead")
+        self.assertEqual(gt.worker_title(None, "✅ [deadbeef] lead", "", ("✅",)), "lead")  # a predecessor's tag
+
     def test_a_scoped_tag_is_a_level_mark(self):
         for now in ("🟧🟧 (g·hub) x", "(g·hub) x", "✅ 🟧🟧 (g·hub) x"):
             self.assertEqual(gt.worker_title(gt.DONE, now), None if now == "✅ x" else "✅ x")

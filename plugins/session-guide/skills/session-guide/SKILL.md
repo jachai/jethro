@@ -83,7 +83,7 @@ the guide "LEAVE: <title> [id8]", and from then on ask the user directly again.
    yourself to or message it. If you can't tell which it is, ask the user, recommending "leave it". For a rival,
    ask the user which one stays. Then **retire** the other one (or, on a takeover, the guide you replace):
    1. `python3 <skill dir>/scripts/guide_title.py retire <old session id>`. Its title turns to
-      "🎟️🎟️ Sessions Manager (retired) 🎟️🎟️" on its next turn, and the title hook never turns it red again; from then
+      "🎟️🎟️ Sessions Manager [<id8>] (retired) 🎟️🎟️" on its next turn, and the title hook never turns it red again; from then
       on its hook tells it to forward every worker message to your socket and not act. `retire` is a gate: while
       reconcile lists an open row (§7) it exits 1 and retires nothing. Act on those rows (you are the guide now), or
       run `retire <old id> --force`, which writes them into the ledger's `## Handoff` table.

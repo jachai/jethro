@@ -114,11 +114,12 @@ def job_folder(session_id):
 
 def job_facts(session_id):
     """What a session's job says right now, or None when it has no job folder:
-    {state, result, detail, ended_at, alive, session_id, text, transcript}.
+    {state, result, detail, ended_at, alive, busy, session_id, text, transcript}.
 
     state is the job's state (working, done, blocked, stopped, failed, ...); result its last result line (output.result,
     "" when there is none); detail its one-line status; text the final text of its last timeline entry that has one;
-    alive whether a process holds the session. ended_at (an aware UTC datetime) is when its last run of non-working
+    alive whether a process holds the session; busy whether that process still runs a background task (a `done` job
+    between task notifications: guide_title.background_busy). ended_at (an aware UTC datetime) is when its last run of non-working
     states began, or the last sign of life of a `working` job whose process is gone; None while it runs."""
     found = job_folder(session_id)
     if found is None:
@@ -147,6 +148,7 @@ def job_facts(session_id):
     text = next((str(e.get("text")) for e in reversed(timeline) if e.get("text")), "")
     return dict(state=now_state, result=str((state.get("output") or {}).get("result") or "").strip(),
                 detail=str(state.get("detail") or "").strip(), alive=alive, session_id=sid, text=text,
+                busy=bool(alive and gt.background_busy(state)),
                 ended_at=datetime.datetime.fromtimestamp(ended, datetime.timezone.utc) if ended else None,
                 transcript=str(state.get("linkScanPath") or ""))
 
@@ -374,6 +376,8 @@ def reconcile(ledger, now=None, grace_minutes=None, me=""):
             kind = "blocked"
         elif row["level"] == "MANAGED":
             if rid in waiting:  # it waits on the user: `settle` asks, and `done` would drop that reminder
+                continue
+            if facts["busy"]:  # between task notifications, its own runs still going: `working` counts it, not ended
                 continue
             kind = "ended"
         else:

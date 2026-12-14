@@ -545,6 +545,8 @@ class GuideTitleTest(GuideTitleBase):
         self.assertIn("(2 working · 1 need you · 1 to review · 1 in background · 2 managed · 1 watched",
                       self.guide_title())
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/1/1")
+        os.remove(os.path.join(self.cfg, "sessions", ids[7][:8] + ".json"))  # `claude stop`: no process holds it now
+        self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/0/1")
 
     def test_the_live_states_come_from_claude_agents_json_first(self):
         """state.json lags the agents view: a job it still calls done can already be working again."""
@@ -559,6 +561,13 @@ class GuideTitleTest(GuideTitleBase):
         with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
             self.assertIsNone(gt.agents_json())  # another config folder: never the real agents list
             self.assertEqual(gt.job_buckets()["working"], 0)  # state.json says done for all three
+
+    def test_claude_agents_json_never_outruns_the_hook(self):
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(gt, "HOOK_STARTED", [time.time() - 3600]), \
+                mock.patch("subprocess.run") as run:
+            self.assertIsNone(gt.agents_json())  # the hook's time is spent: state.json answers instead
+            run.assert_not_called()
 
     def test_a_done_worker_with_a_background_task_is_still_working(self):
         billing = "3fa9c100-0000-4000-8000-000000000000"

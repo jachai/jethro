@@ -59,10 +59,11 @@ is undone on the next turn:
     🟥🟥 Sessions Manager [8ac54e54] · release-guide (9 working · 2 need you · 3 to review · 1 in background · 15 managed · 1 watched · 3 active · 1 new) 🟥🟥
 
 working, need you and to review are the live counts `claude agents` shows as Working, Needs input and Ready for
-review, over every background job on this machine (~/.claude/jobs/*/state.json): state `working`; state `blocked`;
+review, over every background job on this machine (from `claude agents --json`, else ~/.claude/jobs/*/state.json,
+which always gives the worktree and the tasks in flight): state `working`; state `blocked`;
 state `done` while a process still holds the session and its worktree exists. in background counts the other `done`
 jobs whose live process still runs a background task (a shell or an agent, not only a monitor): the agents view files
-them under Completed, but they are between task notifications, not finished. All but working are left out at 0. managed, watched and active count those rows in the ledger's `## Sessions` table (active only while the session
+them under Completed, but they are between task notifications, not finished. need you, to review and in background are left out at 0. managed, watched and active count those rows in the ledger's `## Sessions` table (active only while the session
 runs: a live process, and a job that is not done); new is the live count of sessions
 active in the last 12 hours with no row there (see sweep). To pick your own format, set SESSION_GUIDE_TITLE (for
 hooks: in settings.json "env") with {working}, {needs}, {review} and {background} (or {needs_note}, {review_note}
@@ -79,7 +80,7 @@ open: an unmarked session, a missing or unreadable ledger, or bad input prints n
 Every title kind has its own color, so the agents view reads at a glance:
 
     🟥🟥 Sessions Manager (...) 🟥🟥              the active guide
-    🎟️🎟️ Sessions Manager (retired) 🎟️🎟️         a retired guide (no pale red square exists; closest)
+    🎟️🎟️ Sessions Manager [8ac54e54] (retired) 🎟️🎟️ a retired guide (no pale red square exists; closest)
     ⬜⬜ [5c1d22aa] design spike · Reading the diff          a WATCHED session: not managed, only watched
     🟦🟦 [0e9b7f13] notes cleanup · Tidying the index        an ACTIVE session: running, not managed or watched
     🟧🟧 (g) [3fa9c1d0] billing lead · Waiting on CI         a MANAGED (guided) session
@@ -217,7 +218,8 @@ GUIDED, UNGUIDED = "guided", "unguided"  # marker content for a MANAGED worker, 
 WATCHED, ACTIVE = "watched", "active"  # marker content for a WATCHED session and for an ACTIVE one
 WORKER_MARKERS = (GUIDED, WATCHED, ACTIVE, UNGUIDED)
 DONE = "done"  # marker content for a session the guide closed
-AGENTS_TIMEOUT = 2  # seconds for `claude agents --json` in the title's live counts
+AGENTS_TIMEOUT = 2  # seconds for `claude agents --json` in the title's live counts (less when the hook has less left)
+PASSIVE_TASKS = ("monitor", "artifact_watch")  # in-flight task kinds that wait passively: not background work
 LAUNCH_SETTLE_SECONDS = 3  # how long `launch` watches a new job for "exit 1 before init" (SESSION_GUIDE_LAUNCH_SETTLE)
 WORKING_QUIET_SECONDS = 120  # an interactive session whose transcript changed this recently is working
 IDLE_HOURS = 2  # a MANAGED or WATCHED session quiet this long has to settle
@@ -1110,21 +1112,25 @@ def worker_title(content, current, icon="", old=(), sid=""):
     """The guided / watched / active / unguided / done title for `current`, or None when it is already right (or there is none
     yet). `icon` (its stream's) goes right after the prefix; it and the `old` ones come off wherever they are in front.
     With `sid`, the session's id8 follows them as "[7358b73d]" (ID_TAG), early enough to survive the agents view's and
-    claude-top's truncation. An id tag in front always comes off first, and that session's own tag comes out wherever
-    it is, so it is never doubled; only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
+    claude-top's truncation. The session's own tag comes out wherever it is, so it is never doubled, and another id
+    tag (a predecessor's) comes off only right after a level mark or icon, so a user's "[deadbeef] fix" keeps its own; only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
     marker. With no level (content None) and no icons the title is left alone."""
     if content is None and not icon and not old:
         return None
     marks = [guided_prefix().strip(), watched_prefix().strip(), active_prefix().strip(), GUIDED_PREFIX.strip(),
              WATCHED_PREFIX.strip(), ACTIVE_PREFIX.strip(), "\U0001f7e7\U0001f7e7", "(g)"] + [done_prefix().strip()] * (content == DONE)
     icons = [i for i in (icon,) + tuple(old) if i]
-    bare = current
+    bare, after_mark = current, False
     while True:
         tag = GUIDED_TAG.match(bare)
         mark = next((m for m in marks if m and bare.startswith(m)), None) or tag and tag.group()
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
         tagged = ID_TAG.match(bare)
-        mark = mark or tagged and tagged.group()
+        own = tagged and sid and tagged.group() == "[%s]" % sid[:8]
+        if not mark and tagged and (own or after_mark):
+            mark, after_mark = tagged.group(), False  # one stray tag (a predecessor's) only right after a mark
+        elif mark:
+            after_mark = True
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
@@ -1305,8 +1311,9 @@ def cmd_retire(args):
     print("%s is retired; title from its next prompt: %s" % (sid[:8], title_for(sid)))
     print("Its prompts now say: you are retired, forward to %s, do not act." % (to or "the new guide's socket (pass "
                                                                                      "--to uds:<socket> to name it)"))
-    print("Keep it running while it forwards; once nothing comes through it, stop it (a Bash call of its own; it stays "
-          "resumable, never claude rm): claude stop %s" % sid[:8])
+    print("Keep it running while it forwards. Once the new guide has introduced itself to every MANAGED worker and "
+          "nothing has come through this one since, stop it (a Bash call of its own; it stays resumable, do not remove "
+          "it): claude stop %s" % sid[:8])
     if ledger:
         found = refresh_audit(ledger)  # the handoff leaves the live state current
         if found:
@@ -1538,15 +1545,18 @@ def job_buckets():
 
 def agents_json():
     """`claude agents --json` (the live sessions, as the agents view shows them) as a list, or None when it can't be
-    run in AGENTS_TIMEOUT seconds (no claude on PATH, an older one). SESSION_GUIDE_AGENTS=0 skips it, and so does a
+    run in AGENTS_TIMEOUT seconds, or in what is left of the hook's time when that is less (no claude on PATH, an older one). SESSION_GUIDE_AGENTS=0 skips it, and so does a
     CLAUDE_CONFIG_DIR other than ~/.claude (tests, a second profile): the list would not be that folder's."""
     import subprocess
     own = os.environ.get("CLAUDE_CONFIG_DIR")
     if os.environ.get("SESSION_GUIDE_AGENTS", "1") == "0" or (
             own and os.path.realpath(own) != os.path.realpath(os.path.expanduser("~/.claude"))):
         return None
+    left = AGENTS_TIMEOUT if HOOK_STARTED[0] is None else min(AGENTS_TIMEOUT, HOOK_STARTED[0] + hook_seconds() - time.time())
+    if left < 0.2:  # the hook's budget is spent: state.json answers at once
+        return None
     try:
-        out = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, timeout=AGENTS_TIMEOUT)
+        out = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, timeout=left)
         rows = json.loads(out.stdout) if out.returncode == 0 else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -1569,13 +1579,14 @@ def all_job_states():
 
 def background_busy(info):
     """True when a job's state.json says a background task other than a monitor is in flight (a shell, an agent): the
-    session goes idle between its task notifications, and the agents view then shows it as done. Monitors alone don't
-    count: a finished session can keep one for days."""
+    session goes idle between its task notifications, and the agents view then shows it as done. Monitors and
+    artifact watches alone don't count (PASSIVE_TASKS, as session-sweep reads them): a finished session can keep one
+    for days."""
     flight = info.get("inFlight") if isinstance(info, dict) else None
     if not isinstance(flight, dict):
         return False
     kinds = flight.get("kinds") or []
-    return bool(flight.get("tasks") or flight.get("queued")) and any(k != "monitor" for k in kinds)
+    return bool(flight.get("tasks") or flight.get("queued")) and any(k not in PASSIVE_TASKS for k in kinds)
 
 
 def job_info(session_id):
@@ -1589,11 +1600,7 @@ def job_info(session_id):
 
 
 def job_state(session_id):
-    try:
-        with open(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) as f:
-            return json.load(f).get("state") or ""
-    except (OSError, ValueError):
-        return ""
+    return job_info(session_id).get("state") or ""
 
 
 def settle_status(ledger, session_id="", idle_hours=IDLE_HOURS):
@@ -2391,17 +2398,17 @@ def cmd_launch(args):
     for warning in launch_warnings(args, extra):
         print(warning)
     asked = list(extra)  # what the caller passed: the successor note and its HANDED OFF line name that, not our title
-    extra = launch_named(extra, level, stream, before, args)
+    given = flag_value(extra, "--resume", "-r") if resumes(extra) else ""
+    sid = (given if len(given) == 36 else resolve_session(given)) if given else None
+    if sid and marker_content(sid) not in (None,) + WORKER_MARKERS:
+        raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
+    extra = launch_named(extra, level, stream, before, args, sid or "")
     extra = deny_tools(extra, ([] if args.allow_ask else ["AskUserQuestion"]) + (list(LEAN_DENIED) if args.lean else []))
     command = shlex.split(os.environ.get("SESSION_GUIDE_CLAUDE") or "claude")
     command += [] if "--bg" in extra or "--background" in extra else ["--bg"]
     command += extra
-    sid = None
-    if "--resume" in extra[:-1]:
-        given = extra[extra.index("--resume") + 1]
-        sid = given if len(given) == 36 else resolve_session(given)
-        if marker_content(sid) not in (None,) + WORKER_MARKERS:
-            raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
+    resumed = sid
+    if resumed:
         write_marker(sid, level)  # before the command: the resumed session's first tool call already sees it
         put_on_stream(stream, sid)
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -2418,10 +2425,15 @@ def cmd_launch(args):
                     write_marker(sid, level)  # now, while the worker's first model call is still in flight
                     put_on_stream(stream, sid)
     code = proc.wait()
-    if code or not printed:
-        print("claude exited %d%s; nothing marked for it" % (code, "" if printed else " without printing a session id"))
+    if not printed:
+        print("claude exited %d without printing a session id; %s" % (
+            code, "[%s] is marked %s but did not start: resume it again" % (sid[:8], level) if resumed else "nothing marked for it"))
         return code or 1
-    failed = launch_failure(printed)
+    failed = launch_failure(printed) or (code and "claude exited %d" % code)
+    if failed and resumed:
+        print("FAILED: the resume of [%s] ended before it started: %s. The session is untouched and stays resumable "
+              "(do not remove it): fix the arguments and resume it again." % (sid[:8], failed))
+        return 1
     if failed:
         print("FAILED: job [%s] ended before it started: %s. Nothing runs; fix the arguments and launch again%s."
               % (printed, failed, ", then close [%s] with `done %s`" % (sid[:8], sid[:8]) if sid else ""))
@@ -2449,29 +2461,31 @@ def cmd_launch(args):
 
 
 def joined_flags(extra):
-    """The first argument before the prompt that is several flags glued into one ("--disallowedTools A B --mcp-config
-    x"): it starts with "-", has whitespace, and no "=" before that whitespace (so "--name=two words" is fine), or ""."""
-    for arg in extra[:-1]:
-        head = arg.split(None, 1)[0] if arg.strip() else ""
-        if arg.startswith("-") and len(arg.split()) > 1 and "=" not in head:
+    """The first argument that is several flags glued into one ("--disallowedTools A B --mcp-config x", or
+    "--model=sonnet --effort high"), or "". It starts with "-" and has whitespace, and either no "=" before that
+    whitespace or a later word that is a long option, so "--name=two words" is fine. The last argument (the prompt)
+    counts only when it starts with a long option, as a lone "--model sonnet --resume abc" does."""
+    for n, arg in enumerate(extra):
+        words = arg.split()
+        if n == len(extra) - 1 and not re.match(r"--[A-Za-z]", arg):
+            continue
+        if arg.startswith("-") and len(words) > 1 and ("=" not in words[0] or any(LONG_OPTION.match(w) for w in words[1:])):
             return arg
     return ""
+
+
+LONG_OPTION = re.compile(r"--[A-Za-z][\w-]*(?:=|$)")
 
 
 def launch_failure(id8):
     """The job's detail when `claude --bg` printed an id but the job ended before it started (state `failed`, as in
     "exit 1 before init - error: unknown option ..."), watched for SESSION_GUIDE_LAUNCH_SETTLE seconds (default 3);
     else "". Such a job shows in the agents view as a completed row with no prefix, so it must not read "launched"."""
-    path = os.path.join(config_dir(), "jobs", id8, "state.json")
     end = time.time() + env_number("SESSION_GUIDE_LAUNCH_SETTLE", LAUNCH_SETTLE_SECONDS)
     while True:
-        try:
-            with open(path) as f:
-                info = json.load(f)
-            if isinstance(info, dict) and info.get("state") == "failed":
-                return (info.get("detail") or "state failed").strip()
-        except (OSError, ValueError):
-            pass
+        info = job_info(id8)
+        if info.get("state") == "failed":
+            return str(info.get("detail") or "state failed").strip()
         if time.time() >= end:
             return ""
         time.sleep(0.1)
@@ -2515,7 +2529,7 @@ def flag_value(args, *names):
 BRIEF_NAME = re.compile(r"\A\s*You are '([^'\n]{1,80})'")  # the first words of a worker brief: "You are 'billing lead (3)', ..."
 
 
-def launch_named(extra, level, stream, before, args):
+def launch_named(extra, level, stream, before, args, resumed=""):
     """`extra` with a `--name` that already carries the level prefix and the stream icon, so the worker's title is right
     from its first moment, whether or not a hook gets to run or the marker is written yet.
 
@@ -2523,11 +2537,11 @@ def launch_named(extra, level, stream, before, args):
     the hooks can't prefix a title that is not there yet: successors started that way never got the prefix or the icon.
     So with none passed the name is taken from the brief ("You are '<name>'"), else from the predecessor's own title;
     with neither, a warning says to pass one. A session resumed by id (`--resume <id>`) is named the same way, since
-    Claude Code otherwise brings back its old title with no prefix ("e1 explorer tests" for 'explorer lead'): from
+    Claude Code otherwise brings back its old title with no prefix ("notes helper tests" for 'notes lead'): from
     --name, its brief, its Sessions row in the guide's ledger, or its own last title, in that order. `--continue`
-    names no session, so it is left alone. The hook still prefixes later renames, and strips the same prefix when the
-    level changes."""
-    resumed = flag_value(extra, "--resume", "-r") if resumes(extra) else ""
+    names no session, so it is left alone. `resumed` is the resumed session's full id (cmd_launch resolves every
+    spelling: --resume, --resume=, -r, a prefix). The hook still prefixes later renames, and strips the same prefix
+    when the level changes."""
     if resumes(extra) and not resumed:
         return extra
     name = flag_value(extra, "--name", "-n")
@@ -2553,7 +2567,7 @@ def launch_named(extra, level, stream, before, args):
             icon = streams.read(stream[0]).get(stream[1], {}).get("icon", "") if streams.enabled() else ""
         except Exception:
             icon = ""
-    title = worker_title(level, bare, icon, sid=resumed if len(resumed) >= 8 else "") or bare
+    title = worker_title(level, bare, icon, sid=resumed) or bare
     if not name:
         print("naming it %r%s: no --name was passed" % (title, how))
         return ["--name", title] + extra
@@ -2588,16 +2602,14 @@ def resumes(extra):
 
 def predecessor_name(session_id):
     """The bare name of the session a successor takes over from: its job's name with the level, closed mark and icon off."""
-    try:
-        with open(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) as f:
-            name = (json.load(f).get("name") or "").strip()
-    except (OSError, ValueError):
+    name = str(job_info(session_id).get("name") or "").strip()
+    if not name:
         return ""
     closed = done_prefix().strip()  # worker_title takes the closed mark off only when it is putting one on
     if closed and name.startswith(closed):
         name = name[len(closed):].lstrip()
     icons = title_icons(session_id)
-    return worker_title(None, name, "", (icons[0],) + tuple(icons[1]) + ("\0",)) or name
+    return worker_title(None, name, "", (icons[0],) + tuple(icons[1]) + ("\0",), sid=session_id) or name
 
 
 def write_successor_note(ledger, before, sid, claude_args):
