@@ -4,6 +4,7 @@ CLAUDE_CONFIG_DIR, and no network."""
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -148,7 +149,7 @@ class RegistryTest(Case):
     def test_a_tag_is_fine(self):
         self.stream("add", "two", "Two", "--icon", "[TW]")
         self.stream("assign", "two", LEAD)
-        self.assertEqual(self.title(LEAD, "lead"), "🟧🟧 (g) [TW] lead")
+        self.assertEqual(self.title(LEAD, "lead"), "🟧🟧 (g) [TW] [3fa9c100] lead")
 
     def test_one_icon_per_open_stream_on_this_machine(self):
         self.billing()
@@ -167,7 +168,7 @@ class RegistryTest(Case):
         found["billing"]["ended"] = time.strftime("%Y-%m-%d", time.localtime(time.time() - 8 * 86400))
         self.put(gs.registry_path(self.ledger), json.dumps(found))
         self.stream("add", "ship", "Ship", "--icon", HOUSE)
-        self.assertEqual(self.title(LEAD, "lead"), "🟧🟧 (g) 🏠 lead")  # its old session keeps it
+        self.assertEqual(self.title(LEAD, "lead"), "🟧🟧 (g) 🏠 [3fa9c100] lead")  # its old session keeps it
 
     def test_suggest_and_the_default_icon(self):
         self.assertEqual(self.stream("suggest", "2").split(), [HOUSE, SHIP])
@@ -200,17 +201,17 @@ class RegistryTest(Case):
             self.assertEqual(gs.read(self.ledger), {})
             self.assertIn("nothing was changed", self.refused("add", "ship", "Ship"))
             self.assertEqual(self.get(gs.registry_path(self.ledger)), bad)
-            self.assertIsNone(self.title(LEAD, "🟧🟧 (g) lead"))
+            self.assertIsNone(self.title(LEAD, "🟧🟧 (g) [3fa9c100] lead"))
 
 
 class AssignTest(Case):
     def test_assign_moves_a_session_between_streams(self):
         self.billing()
         self.stream("add", "ship", "Ship", "--icon", SHIP)
-        self.assertEqual(self.title(LEAD, "lead"), "🟧🟧 (g) 🏠 lead")
+        self.assertEqual(self.title(LEAD, "lead"), "🟧🟧 (g) 🏠 [3fa9c100] lead")
         self.stream("assign", "ship", LEAD)
         self.assertEqual([self.registry()[k]["sessions"] for k in ("billing", "ship")], [[], [LEAD]])
-        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🟧🟧 (g) 🚢 lead")
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🟧🟧 (g) 🚢 [3fa9c100] lead")
         self.assertEqual(gt.marker_content(LEAD), "guided")  # the marker's exact text is read by other tools
 
     def test_the_users_own_window_needs_a_yes(self):
@@ -218,7 +219,7 @@ class AssignTest(Case):
         self.assertIn("--active-ok", self.refused("assign", "billing", OWN))
         self.assertIsNone(gs.session_stream(OWN))
         self.stream("assign", "billing", OWN, "--active-ok")
-        self.assertEqual(self.title(OWN, "notes"), "🟦🟦 🏠 notes")
+        self.assertEqual(self.title(OWN, "notes"), "🟦🟦 🏠 [f1a2b300] notes")
 
     def test_an_unknown_session_id_is_said_so(self):
         self.billing()
@@ -237,17 +238,17 @@ class AssignTest(Case):
     def test_a_new_icon_reaches_the_streams_sessions(self):
         self.billing()
         self.stream("rename", "billing", "--icon", MONEY)
-        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🟧🟧 (g) 💰 lead")
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🟧🟧 (g) 💰 [3fa9c100] lead")
 
     def test_strip_and_put_back(self):
         self.billing()
         self.stream("strip", LEAD)
-        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🟧🟧 (g) lead")
-        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) lead"))
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🟧🟧 (g) [3fa9c100] lead")
+        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) [3fa9c100] lead"))
         self.assertFalse(os.path.exists(gs.session_path(LEAD)))  # clean: an icon typed later is the user's own
-        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) 🏠 lead"))
+        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) [3fa9c100] 🏠 lead"))
         self.stream("assign", "billing", LEAD)
-        self.assertEqual(self.title(LEAD, "🟧🟧 (g) lead"), "🟧🟧 (g) 🏠 lead")
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) [3fa9c100] lead"), "🟧🟧 (g) 🏠 [3fa9c100] lead")
         self.refused("strip")
         self.refused("strip", LEAD, "--all")
         self.assertIn("is on no stream", self.stream("strip", SPIKE))
@@ -257,7 +258,7 @@ class AssignTest(Case):
         path = os.path.join(self.cfg, "jobs", LEAD[:8], "state.json")
         self.put(path, json.dumps(dict(sessionId=LEAD, name="🟧🟧 (g) 🏠 lead")))
         self.assertIn("1 session(s) stripped", self.stream("strip", "--all"))
-        self.assertEqual(json.loads(self.get(path))["name"], "🟧🟧 (g) lead")
+        self.assertEqual(json.loads(self.get(path))["name"], "🟧🟧 (g) [3fa9c100] lead")
 
 
 class LaunchTest(Case):
@@ -271,7 +272,7 @@ class LaunchTest(Case):
         self.billing()
         self.assertEqual(self.launch("--stream", "billing").returncode, 0)
         self.assertEqual(self.registry()["billing"]["sessions"], [LEAD, NEXT])
-        self.assertEqual(self.title(NEXT, "lead (2)"), "🟧🟧 (g) 🏠 lead (2)")
+        self.assertEqual(self.title(NEXT, "lead (2)"), "🟧🟧 (g) 🏠 [5eed0000] lead (2)")
 
     def test_the_name_carries_the_streams_icon_from_the_first_moment(self):
         self.billing()
@@ -297,7 +298,7 @@ class LaunchTest(Case):
         r = self.launch("--successor-of", SPIKE)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("on no open stream", r.stdout)
-        self.assertEqual(self.title(NEXT, "x"), "🟧🟧 (g) x")
+        self.assertEqual(self.title(NEXT, "x"), "🟧🟧 (g) [5eed0000] x")
 
     def test_a_wrong_key_starts_nothing(self):
         self.assertNotEqual(self.launch("--stream", "nope").returncode, 0)
@@ -318,10 +319,10 @@ class TitleTest(Case):
 
     def test_a_rename_gets_the_icon_back(self):
         self.billing()
-        self.assertEqual(self.title(LEAD, "new name"), "🟧🟧 (g) 🏠 new name")
-        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) 🏠 new name"))
-        self.assertEqual(self.title(LEAD, "🚀 new name"), "🟧🟧 (g) 🏠 🚀 new name")  # the user's own emoji stays
-        self.assertEqual(self.title(LEAD, "🏠new"), "🟧🟧 (g) 🏠 🏠new")  # and so does one that is part of a word
+        self.assertEqual(self.title(LEAD, "new name"), "🟧🟧 (g) 🏠 [3fa9c100] new name")
+        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) 🏠 [3fa9c100] new name"))
+        self.assertEqual(self.title(LEAD, "🚀 new name"), "🟧🟧 (g) 🏠 [3fa9c100] 🚀 new name")  # the user's own emoji stays
+        self.assertEqual(self.title(LEAD, "🏠new"), "🟧🟧 (g) 🏠 [3fa9c100] 🏠new")  # and so does one that is part of a word
 
     def test_long_and_icon_only_titles(self):
         self.assertEqual(gt.worker_title(gt.GUIDED, "y" * 200, HOUSE), "🟧🟧 (g) 🏠 " + "y" * 200)
@@ -332,21 +333,31 @@ class TitleTest(Case):
         self.billing()  # a stream exists; SPIKE is on none
         for level in ("guided", "watched", "active", "unguided", "done"):
             for now in self.TITLES:
-                self.assertEqual(gt.worker_title(level, now), reference(level, now), (level, now))
+                self.assertEqual(gt.worker_title(level, now, sid=SPIKE), reference(level, now, SPIKE), (level, now))
                 self.put(gt.marker(SPIKE), level + "\n")
-                self.assertEqual(gt.title_for(SPIKE, now), reference(level, now), (level, now))
+                self.assertEqual(gt.title_for(SPIKE, now), reference(level, now, SPIKE), (level, now))
         os.remove(gt.marker(SPIKE))
         self.assertEqual([gt.title_for(SPIKE, t) for t in self.TITLES], [None] * len(self.TITLES))
 
     def test_switch_off_is_byte_identical(self):
         self.billing()
-        self.assertEqual(self.title(LEAD, "lead", SESSION_GUIDE_STREAM_ICONS="0"), "🟧🟧 (g) lead")
-        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) 🏠 lead", SESSION_GUIDE_STREAM_ICONS="0"))  # part of its name now
+        self.assertEqual(self.title(LEAD, "lead", SESSION_GUIDE_STREAM_ICONS="0"), "🟧🟧 (g) [3fa9c100] lead")
+        self.assertIsNone(self.title(LEAD, "🟧🟧 (g) [3fa9c100] 🏠 lead", SESSION_GUIDE_STREAM_ICONS="0"))  # part of its name now
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 [3fa9c100] lead", SESSION_GUIDE_STREAM_ICONS="0"),
+                         "🟧🟧 (g) [3fa9c100] 🏠 lead")  # the tag moves to the front, never doubled
         self.stream("strip", LEAD, SESSION_GUIDE_STREAM_ICONS="0")
-        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead", SESSION_GUIDE_STREAM_ICONS="0"), "🟧🟧 (g) lead")
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 [3fa9c100] lead", SESSION_GUIDE_STREAM_ICONS="0"), "🟧🟧 (g) [3fa9c100] lead")
         with mock.patch.dict(os.environ, SESSION_GUIDE_STREAM_ICONS="0"):
             self.assertIsNone(gs.context(self.ledger))
             self.assertEqual((gs.state_lines(self.ledger), gs.shown(self.ledger, "x [3fa9c1]")), ([], "x [3fa9c1]"))
+
+    def test_a_users_own_id_like_tag_is_kept(self):
+        self.assertEqual(gt.worker_title(gt.GUIDED, "[deadbeef] verify release", sid=LEAD),
+                         "🟧🟧 (g) [3fa9c100] [deadbeef] verify release")
+        self.assertEqual(gt.worker_title(gt.GUIDED, "(g) [deadbeef] verify release", sid=LEAD),
+                         "🟧🟧 (g) [3fa9c100] [deadbeef] verify release")
+        self.assertEqual(gt.worker_title(None, "✅ [deadbeef] lead", "", ("✅",)), "[deadbeef] lead")  # not its own
+        self.assertEqual(gt.worker_title(None, "✅ [deadbeef] lead", "", ("✅",), sid="deadbeef-1"), "lead")  # its own
 
     def test_a_scoped_tag_is_a_level_mark(self):
         for now in ("🟧🟧 (g·hub) x", "(g·hub) x", "✅ 🟧🟧 (g·hub) x"):
@@ -363,8 +374,8 @@ class TitleTest(Case):
         path = os.path.join(self.cfg, "jobs", LEAD[:8], "state.json")
         self.put(path, json.dumps(dict(sessionId=LEAD, name="🟧🟧 (g) 🏠 lead")))
         self.assertEqual(self.run_script("done", LEAD).returncode, 0)
-        self.assertEqual(json.loads(self.get(path))["name"], "✅ 🏠 lead")
-        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "✅ 🏠 lead")
+        self.assertEqual(json.loads(self.get(path))["name"], "✅ 🏠 [3fa9c100] lead")
+        self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "✅ 🏠 [3fa9c100] lead")
 
     def test_an_unguided_session_keeps_the_icon(self):
         self.billing()
@@ -372,20 +383,22 @@ class TitleTest(Case):
         self.assertEqual(self.title(LEAD, "🟧🟧 (g) 🏠 lead"), "🏠 lead")
         self.assertIsNone(self.title(LEAD, "🏠 lead"))
         self.assertIsNone(gt.marker_content(LEAD))
-        self.assertEqual(self.title(LEAD, "renamed"), "🏠 renamed")
+        self.assertEqual(self.title(LEAD, "renamed"), "🏠 renamed")  # no marker: no plugin level, so no id tag
 
     def test_a_guides_own_title_has_no_icon(self):
         gs.set_session(GUIDE, "billing", HOUSE)
         self.assertNotIn(HOUSE, self.title(GUIDE, "x"))
 
 
-def reference(content, current):
-    """worker_title before streams existed."""
+def reference(content, current, sid=""):
+    """worker_title before streams existed, with the id8 tag the plugin now puts after the level prefix (none for unguided)."""
     marks = ["🟧🟧 (g)", "⬜⬜", "🟦🟦", "🟧🟧", "(g)"] + ["✅"] * (content == "done")
     bare = current
-    while any(bare.startswith(m) for m in marks):
-        bare = bare[len(next(m for m in marks if bare.startswith(m))):].lstrip()
-    want = {"guided": "🟧🟧 (g) ", "watched": "⬜⬜ ", "active": "🟦🟦 ", "done": "✅ "}.get(content, "") + bare
+    while any(bare.startswith(m) for m in marks) or re.match(r"\[[0-9a-f]{8}\](?=\s|$)", bare):
+        mark = next((m for m in marks if bare.startswith(m)), None) or re.match(r"\[[0-9a-f]{8}\]", bare).group()
+        bare = bare[len(mark):].lstrip()
+    tag = "[%s] " % sid[:8] if sid and bare and content != "unguided" else ""
+    want = {"guided": "🟧🟧 (g) ", "watched": "⬜⬜ ", "active": "🟦🟦 ", "done": "✅ "}.get(content, "") + tag + bare
     return want if bare and want != current else None
 
 
@@ -399,13 +412,13 @@ class SessionTitlesTest(Case):
     def test_the_icon_goes_into_its_origin_and_comes_off(self):
         self.state(origin="🟧🟧 (g) lead", last_set="🟧🟧 (g) lead · CI", history=["🟧🟧 (g) lead · CI"])
         self.billing()
-        self.assertEqual(self.state()["origin"], "🟧🟧 (g) 🏠 lead")
-        self.assertEqual(self.state()["last_set"], "🟧🟧 (g) 🏠 lead · CI")
+        self.assertEqual(self.state()["origin"], "🟧🟧 (g) 🏠 [3fa9c100] lead")
+        self.assertEqual(self.state()["last_set"], "🟧🟧 (g) 🏠 [3fa9c100] lead · CI")
         self.assertIn("🟧🟧 (g) lead · CI", self.state()["history"])
-        self.hook(LEAD, "🟧🟧 (g) 🏠 lead · CI")
-        self.assertEqual(self.state()["origin"], "🟧🟧 (g) 🏠 lead")
+        self.hook(LEAD, "🟧🟧 (g) 🏠 [3fa9c100] lead · CI")
+        self.assertEqual(self.state()["origin"], "🟧🟧 (g) 🏠 [3fa9c100] lead")
         self.stream("strip", LEAD)
-        self.assertEqual((self.state()["origin"], "off" in self.state()), ("🟧🟧 (g) lead", False))
+        self.assertEqual((self.state()["origin"], "off" in self.state()), ("🟧🟧 (g) [3fa9c100] lead", False))
 
     def test_with_no_marker_it_is_not_turned_off(self):
         self.state(origin="lead", last_set="lead")

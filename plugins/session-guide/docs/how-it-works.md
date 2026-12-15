@@ -97,7 +97,7 @@ printed, while the worker's first model call is still in flight; a `--resume <id
 is current, the next guide needs one line, `/session-guide` + "Take over as guide. Ledger: <path>."
 
 The guide it replaces is **retired**, not left hanging. The new guide runs `guide_title.py retire <old id>`, so the old
-title turns to "🎟️🎟️ Sessions Manager (retired) 🎟️🎟️" and never goes red again. `retire` is a gate: it runs reconcile
+title turns to `🎟️🎟️ Sessions Manager [<id8>] (retired) 🎟️🎟️` and never goes red again. `retire` is a gate: it runs reconcile
 and refuses while a row needs a guide, and `--force` writes those rows into the ledger's Handoff table instead. A
 guide change never stops the workers' reports: the outgoing guide sends each worker one fixed line, "Guide changing.
 Keep sending to this socket; the old guide forwards until the new one introduces itself.", and a retired guide's hook

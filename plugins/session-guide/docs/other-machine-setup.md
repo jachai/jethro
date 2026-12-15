@@ -13,14 +13,14 @@ word each.
 Machine A (`hub`):
 
 ```json
-"SESSION_GUIDE_TITLE": "🟥🟥 Sessions Manager · hub ({managed} managed · {watched} watched · {active} active · {new} new) 🟥🟥",
+"SESSION_GUIDE_TITLE": "🟥🟥 Sessions Manager [{id}] · hub ({working} working{needs_note}{review_note}{background_note} · {managed} managed · {watched} watched · {active} active · {new} new) 🟥🟥",
 "SESSION_GUIDE_GUIDED_PREFIX": "🟧🟧 (g·hub) "
 ```
 
 Machine B (`create`):
 
 ```json
-"SESSION_GUIDE_TITLE": "🟥🟥 Sessions Manager · create ({managed} managed · {watched} watched · {active} active · {new} new) 🟥🟥",
+"SESSION_GUIDE_TITLE": "🟥🟥 Sessions Manager [{id}] · create ({working} working{needs_note}{review_note}{background_note} · {managed} managed · {watched} watched · {active} active · {new} new) 🟥🟥",
 "SESSION_GUIDE_GUIDED_PREFIX": "🟧🟧 (g·create) "
 ```
 

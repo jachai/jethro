@@ -5,6 +5,48 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-14
+
+### Changed
+- **The guide's title shows live state, the way `claude agents` does.** It read "(15 managed · 0 watched · 0 active ·
+  3 new)" while the agents view showed 9 working and 2 needing input: managed counted ledger rows, paused and stopped
+  workers included. The default title is now "(9 working · 2 need you · 3 to review · 1 in background · 15 managed ·
+  1 watched · 0 active · 3 new)". working, need you and to review come from `claude agents --json`, the agents
+  view's own list, else from the jobs' state.json, which also gives the worktree and the tasks in flight (state `working`; `blocked`; `done` while a process holds it and its
+  worktree exists). in background is
+  a `done` job whose live process still runs a shell or agent task (the agents view lists it as Completed, between
+  task notifications). Zero buckets other than working are left out. New placeholders: {working}, {needs}, {review},
+  {background} and their {…_note} forms. A custom SESSION_GUIDE_TITLE keeps the old counts until it adds them.
+- `working` (and the hook's "workers working right now") counts a MANAGED worker whose job is `done` but still runs a
+  background task, so a lead waiting on its own gated runs is not read as idle.
+- New sessions past the default (15 min) get their default level from the guide's hook itself, rows and markers
+  written, instead of the hook asking the guide to run `sweep --defaults`. The user's own sessions no longer sit as
+  "3 new" while "0 active".
+- `launch -- --resume <id>` names the resumed worker with its prefix and icon like a new one (from --name, its brief,
+  its Sessions row, else its last title), instead of letting it come back under its old auto title.
+
+- **Every default level title the plugin sets carries the session's 8-character id**, as claude-top's ID column and `claude attach`
+  show it: right after the level prefix and stream icon ("🟧🟧 (g·hub) 🏠 [7358b73d] stage 1 deploy-day pack"), so it
+  survives the agents view's and claude-top's truncation of long names. The guide: "🟥🟥 Sessions Manager [8ac54e54] ·
+  hub (…)"; a retired guide: "🎟️🎟️ Sessions Manager [8ac54e54] (retired)". `unguided` takes it off with the prefix, and a session with no level
+  gets none; a custom SESSION_GUIDE_TITLE or SESSION_GUIDE_RETIRED_TITLE shows it only where it puts {id}. Only the session's own tag comes off wherever
+  it is, so it is never doubled; a user's own "[deadbeef] fix" stays.
+  New placeholder {id} for SESSION_GUIDE_TITLE (and SESSION_GUIDE_RETIRED_TITLE).
+- A new job that printed its id and then FAILED before init (state `failed`, no worktree) also prints `claude rm <id8>`, which takes its dead row out of the agents view.
+  That is the only `claude rm` the plugin prints: a failed `--resume` / `--continue` keeps its session (its level is
+  set back), a nonzero exit whose job did not fail, or a new job with no worktree whose failure detail is not "before init", says to check it with peek.py, closing a finished session (`done`, `done --closable`) only stops it
+  (`claude stop`, so it goes to Completed and stays resumable), and `retire` now prints the `claude stop` line for a
+  retired guide to run once nothing forwards through it.
+- The live counts read `claude agents --json` first (the view's own list; state.json lags it), else state.json.
+
+### Fixed
+- `launch` refuses several flags glued into one argument ("--disallowedTools A B --mcp-config x", what zsh passes for
+  an unquoted $FLAGS) with the fix to use, instead of starting a job that dies with "unknown option".
+- `launch` watches the new job for SESSION_GUIDE_LAUNCH_SETTLE seconds (default 3) and prints FAILED with the job's
+  detail when it dies before init, instead of "launched".
+- `launch -- --continue` that lands on a guide or closed session says "not marked, no row" and asks for no Sessions
+  row or successor note.
+
 ## [0.1.31] - 2026-12-08
 
 This release also ships 0.1.30, which was never released.

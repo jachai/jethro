@@ -56,13 +56,19 @@
 A marked session gets this title on every prompt and every start, so a rename (by hand or by another titling hook)
 is undone on the next turn:
 
-    🟥🟥 Sessions Manager · release-guide (2 managed · 1 watched · 3 active · 1 new) 🟥🟥
+    🟥🟥 Sessions Manager [8ac54e54] · release-guide (9 working · 2 need you · 3 to review · 1 in background · 15 managed · 1 watched · 3 active · 1 new) 🟥🟥
 
-managed, watched and active count those rows in the ledger's `## Sessions` table (active only while the session
+working, need you and to review are the live counts `claude agents` shows as Working, Needs input and Ready for
+review, over every background job on this machine (from `claude agents --json`, else ~/.claude/jobs/*/state.json,
+which always gives the worktree and the tasks in flight): state `working`; state `blocked`;
+state `done` while a process still holds the session and its worktree exists. in background counts the other `done`
+jobs whose live process still runs a background task (a shell or an agent, not only a monitor): the agents view files
+them under Completed, but they are between task notifications, not finished. need you, to review and in background are left out at 0. managed, watched and active count those rows in the ledger's `## Sessions` table (active only while the session
 runs: a live process, and a job that is not done); new is the live count of sessions
 active in the last 12 hours with no row there (see sweep). To pick your own format, set SESSION_GUIDE_TITLE (for
-hooks: in settings.json "env") with {managed}, {watched}, {active}, {new} and {tracked} (managed + watched)
-placeholders, {idle_note} (" · 15 idle 4d" when the last audit found decided work with no worker, else empty; or
+hooks: in settings.json "env") with {working}, {needs}, {review} and {background} (or {needs_note}, {review_note}
+and {background_note}: " · 2 need you", " · 3 to review", " · 1 in background", empty at 0), {managed}, {watched}, {active}, {new} and {tracked} (managed +
+watched) placeholders, {id} (this session's id8, as claude-top's ID column shows it), {idle_note} (" · 15 idle 4d" when the last audit found decided work with no worker, else empty; or
 {idle} and {oldest} on their own), {held_note} (" · 🧠 4.1 GB held" when closed sessions still hold more than
 SESSION_GUIDE_HELD_GB, default 1, else empty; or {held_gb} on its own: "4.1"), plus {slug} (the ledger's folder name) and {host} (this machine's short host name), which tell two
 guides apart when Remote Control shows another machine's sessions too. A format without them still works. Avoid `*`: some title tools strip markdown. Keep
@@ -74,10 +80,10 @@ open: an unmarked session, a missing or unreadable ledger, or bad input prints n
 Every title kind has its own color, so the agents view reads at a glance:
 
     🟥🟥 Sessions Manager (...) 🟥🟥              the active guide
-    🎟️🎟️ Sessions Manager (retired) 🎟️🎟️         a retired guide (no pale red square exists; closest)
-    ⬜⬜ design spike · Reading the diff          a WATCHED session: not managed, only watched
-    🟦🟦 notes cleanup · Tidying the index        an ACTIVE session: running, not managed or watched
-    🟧🟧 (g) billing lead · Waiting on CI         a MANAGED (guided) session
+    🎟️🎟️ Sessions Manager [8ac54e54] (retired) 🎟️🎟️ a retired guide (no pale red square exists; closest)
+    ⬜⬜ [5c1d22aa] design spike · Reading the diff          a WATCHED session: not managed, only watched
+    🟦🟦 [0e9b7f13] notes cleanup · Tidying the index        an ACTIVE session: running, not managed or watched
+    🟧🟧 (g) [3fa9c1d0] billing lead · Waiting on CI         a MANAGED (guided) session
 
 A retired guide (one that handed over to a new guide) gets RETIRED_TITLE instead, on its next prompt and from then on
 (override: SESSION_GUIDE_RETIRED_TITLE). Its marker holds `retired`, so the hook can't turn it red again, and on every
@@ -92,6 +98,8 @@ report). `--force` retires anyway and writes those rows into the ledger's `## Ha
 tell a guide-managed session from any other). `claude --bg` picks its own session id (it ignores --session-id, and
 --resume of an unknown id fails), so for a new session the marker is written the moment `claude --bg` prints the id,
 while the worker's first model call is still in flight; with `--resume <id>` it is written before the command runs.
+A resumed worker is named with its prefix like a new one, several flags glued into one argument are refused, and a
+job that dies before init ("exit 1 before init") prints FAILED, not launched.
 
 A guided worker is launched with AskUserQuestion denied (`--disallowedTools=AskUserQuestion` first in its claude
 arguments, or added as the first value of the --disallowedTools / --disallowed-tools flag already there): a dialog in a
@@ -125,8 +133,8 @@ sweep lists sessions whose transcript changed in the window and that have no row
 leaving out this session, closed sessions, guides and `claude -p` runs. On every prompt the hook gives a guide that
 list as additionalContext, until each session has a row, so a new session can't slip by unasked. A session that has
 had no word from the user for SESSION_GUIDE_NEW_SESSION_MINUTES (default 15; 0 = ask about every one, as before)
-takes its default level: MANAGED for a guided marker, WATCHED for a watched one, else ACTIVE. `sweep --defaults`
-writes it: the marker (guided and watched kept, else active) and a Sessions row, padded to the table's width.
+takes its default level: MANAGED for a guided marker, WATCHED for a watched one, else ACTIVE. The guide's hook (and
+`sweep --defaults`) writes it: the marker (guided and watched kept, else active) and a Sessions row, padded to the table's width.
 A session nobody manages that already ended (no row or an ACTIVE one; a `claude -p` job that failed) gets one look at
 its final message: the hook lists it as "session-guide finished:" until `finished --reviewed` marks it
 (guide_finished.py), so a prompt fired and forgotten is not missed. An ACTIVE session is still never messaged.
@@ -196,9 +204,10 @@ import socket
 import sys
 import time
 
-TITLE = ("\U0001f7e5\U0001f7e5 Sessions Manager \u00b7 {slug} ({managed} managed \u00b7 {watched} watched"
+TITLE = ("\U0001f7e5\U0001f7e5 Sessions Manager [{id}] \u00b7 {slug} ({working} working{needs_note}{review_note}{background_note}"
+         " \u00b7 {managed} managed \u00b7 {watched} watched"
          " \u00b7 {active} active \u00b7 {new} new{idle_note}{held_note}) \U0001f7e5\U0001f7e5")
-RETIRED_TITLE = ("\U0001f39f\ufe0f\U0001f39f\ufe0f Sessions Manager (retired)"
+RETIRED_TITLE = ("\U0001f39f\ufe0f\U0001f39f\ufe0f Sessions Manager [{id}] (retired)"
                  " \U0001f39f\ufe0f\U0001f39f\ufe0f")
 GUIDED_PREFIX = "\U0001f7e7\U0001f7e7 (g) "
 WATCHED_PREFIX = "\u2b1c\u2b1c "
@@ -209,6 +218,9 @@ GUIDED, UNGUIDED = "guided", "unguided"  # marker content for a MANAGED worker, 
 WATCHED, ACTIVE = "watched", "active"  # marker content for a WATCHED session and for an ACTIVE one
 WORKER_MARKERS = (GUIDED, WATCHED, ACTIVE, UNGUIDED)
 DONE = "done"  # marker content for a session the guide closed
+AGENTS_TIMEOUT = 2  # seconds for `claude agents --json` in the title's live counts (less when the hook has less left)
+PASSIVE_TASKS = ("monitor", "artifact_watch")  # in-flight task kinds that wait passively: not background work
+LAUNCH_SETTLE_SECONDS = 3  # how long `launch` watches a new job for "exit 1 before init" (SESSION_GUIDE_LAUNCH_SETTLE)
 WORKING_QUIET_SECONDS = 120  # an interactive session whose transcript changed this recently is working
 IDLE_HOURS = 2  # a MANAGED or WATCHED session quiet this long has to settle
 SLEEP_HOURS = (1, 2, 8, 12, 24, 48)  # the periods the guide offers; `sleep` takes any positive number
@@ -319,7 +331,11 @@ def counts(ledger, session_id=""):
     if not seen:
         return None
     idle, oldest = idle_counts(ledger)
-    return dict(managed=managed, watched=watched, active=active, new=len(untracked(ledger, session_id)),
+    live = job_buckets()
+    return dict(live, needs_note=" \u00b7 %d need you" % live["needs"] if live["needs"] else "",
+                review_note=" \u00b7 %d to review" % live["review"] if live["review"] else "",
+                background_note=" \u00b7 %d in background" % live["background"] if live["background"] else "",
+                managed=managed, watched=watched, active=active, new=len(untracked(ledger, session_id)),
                 tracked=managed + watched, idle=idle, oldest=oldest,
                 idle_note=" \u00b7 %d idle %s" % (idle, oldest) if idle else "")
 
@@ -654,7 +670,7 @@ def untracked(ledger, session_id="", hours=12):
                     or any(sid.startswith(k) for k in known)):
                 continue
             content = marker_content(sid)
-            if content is not None and content not in WORKER_MARKERS:  # closed, retired or a guide
+            if guide_or_closed(content):
                 continue
             entrypoint, title, started = transcript_facts(path)
             if not entrypoint.startswith("sdk"):  # `claude -p` runs are scripts, not sessions to manage
@@ -703,14 +719,16 @@ def default_at(session, minutes):
 
 def working_workers(ledger, session_id=""):
     """[{id, session}] of the MANAGED Sessions rows (not closed, not this session) with a live process that is
-    working: job state `working`, or, for an interactive session with no job folder, a transcript that changed in the
-    last WORKING_QUIET_SECONDS. Their reports queue behind any dialog the guide opens. `session` is the row's first
+    working: job state `working`; job state `done` with a background task in flight (background_busy: it is between
+    task notifications and will report again); or, for an interactive session with no job folder, a transcript that
+    changed in the last WORKING_QUIET_SECONDS. Their reports queue behind any dialog the guide opens. `session` is the row's first
     cell."""
     found, closed = [], closed_ids()
     for rid, (level, cell) in session_levels(ledger).items():
         seen = last_write(rid) if level == "MANAGED" and rid not in closed and rid != session_id[:6].lower() else None
-        state = job_state(seen[0]) if seen else ""
-        if seen and (state == "working" or (not state and seen[1] < WORKING_QUIET_SECONDS)) and session_alive(seen[0]):
+        info = job_info(seen[0]) if seen else {}
+        state = info.get("state") or ""
+        if seen and (job_busy(info) or (not state and seen[1] < WORKING_QUIET_SECONDS)) and session_alive(seen[0]):
             found.append(dict(id=rid, session=cell))
     return found
 
@@ -735,11 +753,20 @@ def workers_sentence(ledger, working, away=False, needs=""):
             "now." % (len(working), named) + needs)
 
 
-def sweep_context(found, minutes):
-    """The hook's sweep paragraphs for the sessions with no row. With `minutes` > 0 the ones past the default are
-    defaulted by `sweep --defaults` and the younger ones only named; with 0 the guide asks about all of them."""
+def sweep_context(found, minutes, defaulted=()):
+    """The hook's sweep paragraphs for the sessions with no row. With `minutes` > 0 the hook has already defaulted the
+    ones past the default (`defaulted`: [(session, level)], see default_new) and the younger ones are only named; with 0
+    the guide asks about all of them."""
+    out = []
+    if defaulted:
+        shown = ["- '%s' [%s] -> %s" % (s["title"] or "no title yet", s["id"][:8], level) for s, level in defaulted[:8]]
+        shown += ["- and %d more" % (len(defaulted) - 8)] * (len(defaulted) > 8)
+        out.append("session-guide sweep: %d session(s) had no row for %g min and took their default level (rows "
+                   "written, markers set):\n%s\nTell the user in ONE text line, ask nothing. A level the user names "
+                   "wins: run `guided` / `watched` / `unguided` on it and edit its row."
+                   % (len(defaulted), minutes, "\n".join(shown)))
     if not found:
-        return []
+        return out
     script, now = os.path.abspath(__file__), time.time()
 
     def lines(rows, at=False):
@@ -756,7 +783,6 @@ def sweep_context(found, minutes):
                 "the user picks." % script]
     past = [s for s in found if now >= default_at(s, minutes)]
     young = [s for s in found if s not in past]
-    out = []
     if past:
         out.append(head % (len(past), lines(past)) +
                    "Past the default (%g min): run `python3 %s sweep --defaults`: each gets its default level and a "
@@ -819,7 +845,8 @@ def guide_context(session_id, prompt=None, event="UserPromptSubmit"):
                      "orange until a prompt reaches them. SendMessage each the CLOSE message: %s. Then, in the same "
                      "turn, stop each one, in a Bash call of its own: %s"
                      % (len(held), ", ".join(s[:8] for s in held), " && ".join("claude stop " + s[:8] for s in held)))
-    parts.extend(sweep_context(found, new_session_minutes()))
+    found, defaulted = default_new(ledger, found)
+    parts.extend(sweep_context(found, new_session_minutes(), defaulted))
     finished = periodic(ledger, "finished", finished_context, ledger, session_id, late=late)
     if finished:
         parts.append(finished)
@@ -906,6 +933,11 @@ def hook_seconds():
         return HOOK_SECONDS
 
 
+def hook_left():
+    """Seconds left of the hook's budget; None outside the hook (no deadline)."""
+    return None if HOOK_STARTED[0] is None else HOOK_STARTED[0] + hook_seconds() - time.time()
+
+
 def in_time(fn, *args, **kw):
     """fn(*args) when it returns within what is left of the hook's time, else None (its name goes into `late`).
     Outside the hook it simply runs. An exception is None too: a slow or broken gh check never costs the prompt the
@@ -916,7 +948,7 @@ def in_time(fn, *args, **kw):
             return fn(*args)
         except Exception:
             return None
-    left = HOOK_STARTED[0] + hook_seconds() - time.time()
+    left = hook_left()
     box = []
 
     def run():
@@ -1076,13 +1108,17 @@ def active_prefix():
     return os.environ.get("SESSION_GUIDE_ACTIVE_PREFIX") or ACTIVE_PREFIX
 
 
+ID_TAG = re.compile(r"\[[0-9a-f]{8}\](?=\s|$)")  # "[7358b73d]": the session's id8, as claude-top's ID column shows it
 GUIDED_TAG = re.compile(r"\(g(?:\u00b7[^()\s]+)?\)")  # "(g)", or "(g·hub)" from a guide with a scope of its own
 
 
-def worker_title(content, current, icon="", old=()):
+def worker_title(content, current, icon="", old=(), sid=""):
     """The guided / watched / active / unguided / done title for `current`, or None when it is already right (or there is none
     yet). `icon` (its stream's) goes right after the prefix; it and the `old` ones come off wherever they are in front.
-    With no level (content None) and no icons the title is left alone."""
+    With `sid`, the session's id8 follows them as "[7358b73d]" (ID_TAG), early enough to survive the agents view's and
+    claude-top's truncation. Only the session's own tag comes off, wherever it is, so it is never doubled and a user's
+    "(g) [deadbeef] fix" keeps its own (predecessor_name passes the predecessor's id to drop its tag); only a plugin level (guided, watched, active, done) gets one, not `unguided` or no
+    marker. With no level (content None) and no icons the title is left alone."""
     if content is None and not icon and not old:
         return None
     marks = [guided_prefix().strip(), watched_prefix().strip(), active_prefix().strip(), GUIDED_PREFIX.strip(),
@@ -1093,10 +1129,17 @@ def worker_title(content, current, icon="", old=()):
         tag = GUIDED_TAG.match(bare)
         mark = next((m for m in marks if m and bare.startswith(m)), None) or tag and tag.group()
         mark = mark or next((i for i in icons if bare == i or bare.startswith(i + " ")), None)
+        tagged = ID_TAG.match(bare)
+        own = "[%s]" % sid[:8] if sid else ""
+        if not mark and tagged and tagged.group() == own:
+            mark = own  # its own id tag; another session's tag is part of the title
         if not mark:
             break
         bare = bare[len(mark):].lstrip()
-    bare = icon + " " + bare if icon and bare else bare
+    if sid and "[%s]" % sid[:8] in bare.split(" "):
+        bare = " ".join(word for word in bare.split(" ") if word != "[%s]" % sid[:8]).strip()
+    front = (icon + " " if icon else "") + ("[%s] " % sid[:8] if sid and content in (GUIDED, WATCHED, ACTIVE, DONE) else "")
+    bare = front + bare if bare else bare
     want = {GUIDED: guided_prefix() + bare, WATCHED: watched_prefix() + bare, ACTIVE: active_prefix() + bare,
             DONE: done_prefix() + bare}.get(content, bare)
     return want if bare and want != current else None
@@ -1113,14 +1156,14 @@ def title_icons(session_id):
 def title_for(session_id, current=""):
     content = marker_content(session_id)
     if content in WORKER_MARKERS + (DONE, None):
-        return worker_title(content, current, *title_icons(session_id))
+        return worker_title(content, current, *title_icons(session_id), sid=session_id)
     if content == RETIRED:
-        return os.environ.get("SESSION_GUIDE_RETIRED_TITLE") or RETIRED_TITLE
+        return (os.environ.get("SESSION_GUIDE_RETIRED_TITLE") or RETIRED_TITLE).replace("{id}", session_id[:8])
     ledger = os.path.expanduser(content)
     found = counts(ledger, session_id)
     if found is None:
         return None
-    found = dict(found, slug=os.path.basename(os.path.dirname(os.path.abspath(ledger))),
+    found = dict(found, id=session_id[:8], slug=os.path.basename(os.path.dirname(os.path.abspath(ledger))),
                  host=socket.gethostname().split(".")[0], **held_fields())
     return away_title((os.environ.get("SESSION_GUIDE_TITLE") or TITLE).format(**found), ledger)
 
@@ -1270,6 +1313,9 @@ def cmd_retire(args):
     print("%s is retired; title from its next prompt: %s" % (sid[:8], title_for(sid)))
     print("Its prompts now say: you are retired, forward to %s, do not act." % (to or "the new guide's socket (pass "
                                                                                      "--to uds:<socket> to name it)"))
+    print("Keep it running while it forwards. Once the new guide has introduced itself to every MANAGED worker and "
+          "nothing has come through this one since, stop it (a Bash call of its own; it stays resumable, do not remove "
+          "it): claude stop %s" % sid[:8])
     if ledger:
         found = refresh_audit(ledger)  # the handoff leaves the live state current
         if found:
@@ -1282,7 +1328,7 @@ def set_level(args, level, prefix):
     content = marker_content(sid)
     if content == DONE:
         raise SystemExit("%s is closed; a closed session gets no new level" % sid[:8])
-    if content is not None and content not in WORKER_MARKERS:
+    if guide_or_closed(content):
         raise SystemExit("%s is a guide%s; guides get no prefix" % (sid[:8], " (retired)" * (content == RETIRED)))
     write_marker(sid, level)
     print("%s is %s; %r goes before its title from its next prompt" % (sid[:8], level, prefix))
@@ -1469,12 +1515,108 @@ def last_write(rid):
     return os.path.basename(path)[:-6], time.time() - os.path.getmtime(path)
 
 
-def job_state(session_id):
+def job_buckets():
+    """{working, needs, review, background}: the background jobs on this machine the way `claude agents` sorts them.
+    working: state `working` (its Working list); needs: state `blocked` (Needs input); review: state `done` while a
+    process still holds the session and its worktree exists (Ready for review: claude-top's merge_live uses the same
+    rule); background: the other `done` jobs whose live process still runs a background task (background_busy), which
+    the agents view lists as Completed though they are not finished. The states come from `claude agents --json` (the
+    view's own live list; state.json catches up later), else from ~/.claude/jobs/*/state.json; the worktree and the
+    tasks in flight always come from state.json."""
+    found, live = dict(working=0, needs=0, review=0, background=0), None
+    listed = agents_json()
+    for info in (listed if listed is not None else all_job_states()):
+        if listed is not None:
+            info = dict(job_info(info.get("sessionId") or ""), state=info.get("state"), sessionId=info.get("sessionId"))
+        state = info.get("state")
+        if state == "working":
+            found["working"] += 1
+        elif state == "blocked":
+            found["needs"] += 1
+        elif state == "done":
+            live = live_session_ids() if live is None else live
+            if info.get("sessionId") not in live:
+                continue
+            if live_worktree(info):
+                found["review"] += 1
+            elif background_busy(info):
+                found["background"] += 1
+    return found
+
+
+def live_worktree(info):
+    """The job's worktree path when that folder still exists, else "" (a removed or never-made worktree)."""
+    tree = info.get("worktreePath")
+    return tree if tree and os.path.isdir(tree) else ""
+
+
+def guide_or_closed(content):
+    """True for a marker no worker level replaces: a guide's (also retired) or a closed (done) session's."""
+    return content not in (None,) + WORKER_MARKERS
+
+
+def agents_json():
+    """`claude agents --json` (the live sessions, as the agents view shows them) as a list, or None when it can't be
+    run in AGENTS_TIMEOUT seconds, or in what is left of the hook's time when that is less (no claude on PATH, an older one). SESSION_GUIDE_AGENTS=0 skips it, and so does a
+    CLAUDE_CONFIG_DIR other than ~/.claude (tests, a second profile): the list would not be that folder's."""
+    import subprocess
+    own = os.environ.get("CLAUDE_CONFIG_DIR")
+    if os.environ.get("SESSION_GUIDE_AGENTS", "1") == "0" or (
+            own and os.path.realpath(own) != os.path.realpath(os.path.expanduser("~/.claude"))):
+        return None
+    left = hook_left()
+    left = AGENTS_TIMEOUT if left is None else min(AGENTS_TIMEOUT, left)
+    if left < 0.2:  # the hook's budget is spent: state.json answers at once
+        return None
     try:
-        with open(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) as f:
-            return json.load(f).get("state") or ""
+        out = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, timeout=left)
+        rows = json.loads(out.stdout) if out.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else None
+
+
+def all_job_states():
+    """Every readable ~/.claude/jobs/*/state.json, as dicts."""
+    found = (read_state(p) for p in glob.glob(os.path.join(config_dir(), "jobs", "*", "state.json")))
+    return [info for info in found if info is not None]
+
+
+def job_busy(info):
+    """True when a job is at work: state `working`, or `done` with a background task in flight (background_busy)."""
+    state = info.get("state") if isinstance(info, dict) else None
+    return state == "working" or (state == "done" and background_busy(info))
+
+
+def background_busy(info):
+    """True when a job's state.json says a background task other than a monitor is in flight (a shell, an agent): the
+    session goes idle between its task notifications, and the agents view then shows it as done. Monitors and
+    artifact watches alone don't count (PASSIVE_TASKS; session-sweep also reads artifact watches as passive): a
+    finished session can keep one for days."""
+    flight = info.get("inFlight") if isinstance(info, dict) else None
+    if not isinstance(flight, dict):
+        return False
+    kinds = flight.get("kinds") or []
+    return bool(flight.get("tasks") or flight.get("queued")) and any(k not in PASSIVE_TASKS for k in kinds)
+
+
+def read_state(path):
+    """A state.json file as a dict, or None when it is missing, unreadable or not an object."""
+    try:
+        with open(path) as f:
+            info = json.load(f)
     except (OSError, ValueError):
-        return ""
+        return None
+    return info if isinstance(info, dict) else None
+
+
+def job_info(session_id):
+    """The job's state.json as a dict, or {} for a session with no job (interactive) or an unreadable one."""
+    return read_state(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) or {}
+
+
+def job_state(session_id):
+    return job_info(session_id).get("state") or ""
 
 
 def settle_status(ledger, session_id="", idle_hours=IDLE_HOURS):
@@ -1492,11 +1634,11 @@ def settle_status(ledger, session_id="", idle_hours=IDLE_HOURS):
             unsettled.append(dict(id=rid, session=cell, level=level, idle=None, state=""))
             continue
         sid, idle = seen
-        content, state = marker_content(sid), job_state(sid)
+        content, info = marker_content(sid), job_info(sid)
         if content is not None and content not in WORKER_MARKERS:  # a guide: guides settle by handing over
             continue
-        if idle >= idle_hours * 3600 and not (state == "working" and session_alive(sid)):
-            unsettled.append(dict(id=rid, session=cell, level=level, idle=idle, state=state))
+        if idle >= idle_hours * 3600 and not (job_busy(info) and session_alive(sid)):  # the cheap check first
+            unsettled.append(dict(id=rid, session=cell, level=level, idle=idle, state=info.get("state") or ""))
     for rid, row in rows.items():
         if not row["owed"] and (rid in closed or levels.get(rid, ("", ""))[0] not in ("MANAGED", "WATCHED", "ACTIVE")):
             continue
@@ -2142,23 +2284,47 @@ def sessions_columns(ledger):
     return len(SESSIONS_TABLE[0].strip().strip("|").split("|"))
 
 
-def apply_defaults(ledger, found, minutes):
+def default_new(ledger, found):
+    """(still new, [(session, level)] defaulted): the guide hook's own `sweep --defaults`. A session with no row past
+    the default (SESSION_GUIDE_NEW_SESSION_MINUTES, 0 = never) gets its default level now, so the user's own sessions
+    (a Ghostty or Zed tweak, a standup) become ACTIVE rows instead of staying "new" for as long as the guide model
+    doesn't run the command the hook asked for. A failed write leaves them new: the hook still names them."""
+    minutes = new_session_minutes()
+    if minutes <= 0 or not found:
+        return found, []
+    past = [s for s in found if time.time() >= default_at(s, minutes)]
+    if not past:
+        return found, []
+    try:
+        done = apply_defaults(ledger, past, minutes, quiet=True)
+    except OSError:
+        return found, []
+    taken = {s["id"] for s, _level in done}
+    return [s for s in found if s["id"] not in taken], done
+
+
+def apply_defaults(ledger, found, minutes, quiet=False):
     """`sweep --defaults`: every session with no row that is older than `minutes` gets its default marker (guided and
-    watched are kept) and a Sessions row, padded to the header's width; younger ones are only announced."""
-    width, now, stamp = sessions_columns(ledger), time.time(), time.strftime(TIME_FORMAT)
+    watched are kept) and a Sessions row, padded to the header's width; younger ones are only announced (not when
+    `quiet`). Returns [(session, level)] of the ones defaulted."""
+    width, now, stamp, done = sessions_columns(ledger), time.time(), time.strftime(TIME_FORMAT), []
     for session in found:
         level = default_level(session)
         title = (session["title"] or "no title yet").replace("'", "")
         if now < default_at(session, minutes):
-            print("New: '%s' [%s] defaults to %s at %s" % (title, session["id"][:8], level, time.strftime(
-                "%H:%M", time.localtime(default_at(session, minutes)))))
+            if not quiet:
+                print("New: '%s' [%s] defaults to %s at %s" % (title, session["id"][:8], level, time.strftime(
+                    "%H:%M", time.localtime(default_at(session, minutes)))))
             continue
         write_marker(session["id"], default_marker(session))
         note = "default level %s (no word in %g min)" % (stamp, minutes)
         row = ["'%s' [%s]" % (title, session["id"][:6]), level, note] + [""] * max(0, width - 3)
         write_row(ledger, "## Sessions", "## Sessions", SESSIONS_TABLE, lambda cells: row_id(cells[0]), session["id"][:6],
                   row, before="## Decisions")
-        print("Defaulted: '%s' [%s] -> %s" % (title, session["id"][:8], level))
+        done.append((session, level))
+        if not quiet:
+            print("Defaulted: '%s' [%s] -> %s" % (title, session["id"][:8], level))
+    return done
 
 
 def cmd_working(args):
@@ -2235,6 +2401,11 @@ def cmd_launch(args):
         extra = extra[1:]
     if not extra:
         raise SystemExit("pass the claude arguments after --, for example: launch -- --model sonnet \"<brief>\"")
+    joined = joined_flags(extra)
+    if joined:
+        raise SystemExit("not launching: %r is several flags in ONE argument, and claude would stop with \"unknown "
+                         "option\" before it starts. In zsh an unquoted $VAR holding flags is not split: write ${=VAR}, "
+                         "or put the flags in an array, or pass them one by one." % joined)
     if not launch_check(args.force):
         return 1
     ledger = launch_ledger(args)
@@ -2243,21 +2414,27 @@ def cmd_launch(args):
     for warning in launch_warnings(args, extra):
         print(warning)
     asked = list(extra)  # what the caller passed: the successor note and its HANDED OFF line name that, not our title
-    extra = launch_named(extra, level, stream, before, args)
+    resuming = resumes(extra)  # an existing session (--resume, -r, --continue, -c): never claude rm it
+    given = flag_value(extra + [""] if extra[-1].startswith("-") else extra, "--resume", "-r") if resuming else ""
+    sid = resolve_session(given) if given else None
+    if sid and guide_or_closed(marker_content(sid)):
+        raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
+    extra = launch_named(extra, level, stream, before, args, sid or "")
     extra = deny_tools(extra, ([] if args.allow_ask else ["AskUserQuestion"]) + (list(LEAN_DENIED) if args.lean else []))
     command = shlex.split(os.environ.get("SESSION_GUIDE_CLAUDE") or "claude")
     command += [] if "--bg" in extra or "--background" in extra else ["--bg"]
     command += extra
-    sid = None
-    if "--resume" in extra[:-1]:
-        given = extra[extra.index("--resume") + 1]
-        sid = given if len(given) == 36 else resolve_session(given)
-        if marker_content(sid) not in (None,) + WORKER_MARKERS:
-            raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
+    resumed, was = sid, marker_content(sid) if sid else None
+    if resumed:
         write_marker(sid, level)  # before the command: the resumed session's first tool call already sees it
         put_on_stream(stream, sid)
-    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-    printed = None
+    try:
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    except OSError as error:
+        if resumed:
+            restore_marker(sid, was)
+        raise SystemExit("could not run %s: %s; nothing started" % (command[0], error))
+    printed, refused = None, False
     for line in proc.stdout:
         sys.stdout.write(line)
         sys.stdout.flush()
@@ -2266,17 +2443,52 @@ def cmd_launch(args):
             printed = found.group(1)
             if not (sid and sid.startswith(printed)):
                 sid = full_id(printed)
-                if sid:
+                was = marker_content(sid) if sid and resuming else was  # --continue: known only now
+                refused = bool(sid and resuming and guide_or_closed(was))
+                if refused:
+                    print("[%s] is a guide or closed: it keeps its level, not marked %s" % (sid[:8], level))
+                elif sid:
                     write_marker(sid, level)  # now, while the worker's first model call is still in flight
                     put_on_stream(stream, sid)
     code = proc.wait()
-    if code or not printed:
-        print("claude exited %d%s; nothing marked for it" % (code, "" if printed else " without printing a session id"))
+    if not printed:
+        if resumed:
+            restore_marker(sid, was)
+        print("claude exited %d without printing a session id; %s" % (
+            code, "[%s] did not start: its level is set back; resume it again" % sid[:8] if resumed else "nothing marked for it"))
         return code or 1
+    failed, job = launch_failure(printed)
+    if code and not failed:
+        print("claude exited %d after printing job [%s], whose state does not say failed: check it with peek.py before "
+              "doing anything to it." % (code, printed))
+        return code
+    if failed and resuming:
+        if sid and not refused:  # its level goes back to what it was; the session itself never started
+            restore_marker(sid, was)
+        print("FAILED: the resume of [%s] ended before it started: %s. Its level is set back and the session stays "
+              "resumable (do not remove it): fix the arguments and resume it again."
+              % (sid[:8] if sid else printed, failed))
+        return 1
+    tree = live_worktree(job)  # the same record the failure was read from
+    if failed and tree:
+        print("FAILED: job [%s] ended: %s. It has a worktree (%s): look at it before removing anything." % (printed, failed, tree))
+        return 1
+    if failed and "before init" not in failed:  # it may have run: only a job that never started is safe to remove
+        print("FAILED: job [%s] ended: %s. Check it with peek.py before doing anything to it." % (printed, failed))
+        return 1
+    if failed:
+        print("FAILED: job [%s] ended before it started: %s. Nothing runs; fix the arguments and launch again%s."
+              % (printed, failed, ", then close [%s] with `done %s`" % (sid[:8], sid[:8]) if sid else ""))
+        print("Take its row out of the agents view (a Bash call of its own; it has no worktree, nothing is lost): "
+              "claude rm %s" % printed)
+        return 1
     if not sid:
         print("launched [%s] but found no full session id for it in 5 s: run `python3 %s %s %s` now"
               % (printed, os.path.abspath(__file__), level, printed))
         return 1
+    if refused:  # --continue picked a guide or closed session: no level, so no Sessions row and no successor note
+        print("launched [%s]; a guide or closed session: not marked, no row" % sid[:8])
+        return 0
     said = "launched [%s] %s, marked %s the moment it started." % (sid[:8], sid, level)
     if not before:
         print("%s Give it its Sessions row now: | <title> [%s] | %s | ... |"
@@ -2291,6 +2503,41 @@ def cmd_launch(args):
         print("Now send your guide: HANDED OFF: successor '%s' [%s] started (%s/%s)"
               % (note["name"], sid[:8], note["model"] or "default", note["effort"] or "default"))
     return 0
+
+
+def restore_marker(session_id, content):
+    """Put a session's marker back as it was before a launch that did not start (None: no marker)."""
+    if content:
+        write_marker(session_id, content)
+    elif os.path.isfile(marker(session_id)):
+        os.remove(marker(session_id))
+
+
+def joined_flags(extra):
+    """The first argument that is several flags glued into one ("--disallowedTools A B --mcp-config x", what zsh passes
+    for an unquoted $FLAGS), or "": it starts with "-", has whitespace, and no "=" before that whitespace. An "--opt=..."
+    argument is never flagged, since its value may hold anything ("--append-system-prompt=Use --help first"). The last
+    argument (the prompt) counts only when it starts with a long option, as a lone "--model sonnet --resume abc" does."""
+    for n, arg in enumerate(extra):
+        words = arg.split()
+        if n == len(extra) - 1 and not re.match(r"--[A-Za-z]", arg):
+            continue
+        if arg.startswith("-") and len(words) > 1 and "=" not in words[0]:
+            return arg
+    return ""
+
+
+def launch_failure(id8):
+    """(detail, job state) when `claude --bg` printed an id but the job's state is `failed` (most often "exit 1 before
+    init - error: unknown option ..."), watched for SESSION_GUIDE_LAUNCH_SETTLE seconds (default 3); else ("", {}). Such a job shows in the agents view as a completed row with no prefix, so it must not read "launched"."""
+    end = time.time() + env_number("SESSION_GUIDE_LAUNCH_SETTLE", LAUNCH_SETTLE_SECONDS)
+    while True:
+        info = job_info(id8)
+        if info.get("state") == "failed":
+            return str(info.get("detail") or "state failed").strip(), info
+        if time.time() >= end:
+            return "", {}
+        time.sleep(0.1)
 
 
 def launch_check(force):
@@ -2331,15 +2578,20 @@ def flag_value(args, *names):
 BRIEF_NAME = re.compile(r"\A\s*You are '([^'\n]{1,80})'")  # the first words of a worker brief: "You are 'billing lead (3)', ..."
 
 
-def launch_named(extra, level, stream, before, args):
+def launch_named(extra, level, stream, before, args, resumed=""):
     """`extra` with a `--name` that already carries the level prefix and the stream icon, so the worker's title is right
     from its first moment, whether or not a hook gets to run or the marker is written yet.
 
     Claude Code gives a session started with no --name its own title (nameSource "auto") only after its first turn, and
     the hooks can't prefix a title that is not there yet: successors started that way never got the prefix or the icon.
     So with none passed the name is taken from the brief ("You are '<name>'"), else from the predecessor's own title;
-    with neither, a warning says to pass one. A resumed session keeps the title it has. The hook still prefixes later renames, and strips the same prefix when the level changes."""
-    if resumes(extra):
+    with neither, a warning says to pass one. A session resumed by id (`--resume <id>`) is named the same way, since
+    Claude Code otherwise brings back its old title with no prefix ("notes helper tests" for 'notes lead'): from
+    --name, its brief, its Sessions row in the guide's ledger, or its own last title, in that order. `--continue`
+    names no session, so it is left alone. `resumed` is the resumed session's full id (cmd_launch resolves every
+    spelling: --resume, --resume=, -r, a prefix). The hook still prefixes later renames, and strips the same prefix
+    when the level changes."""
+    if resumes(extra) and not resumed:
         return extra
     name = flag_value(extra, "--name", "-n")
     bare, how = name, ""
@@ -2349,6 +2601,10 @@ def launch_named(extra, level, stream, before, args):
         how = " (from its brief)"
     if not bare and before:
         bare, how = predecessor_name(before), " (its predecessor's)"
+    if not bare and resumed:
+        bare, how = ledger_row_name(args, resumed), " (its Sessions row)"
+    if not bare and resumed:
+        bare, how = predecessor_name(resumed), " (its own title)"
     if not bare:
         print("warning: no --name, and none to be found in the brief (\"You are '<name>'\"): the worker gets no prefix or "
               "icon until Claude Code names it, and may never. Pass --name.")
@@ -2360,7 +2616,7 @@ def launch_named(extra, level, stream, before, args):
             icon = streams.read(stream[0]).get(stream[1], {}).get("icon", "") if streams.enabled() else ""
         except Exception:
             icon = ""
-    title = worker_title(level, bare, icon) or bare
+    title = worker_title(level, bare, icon, sid=resumed) or bare
     if not name:
         print("naming it %r%s: no --name was passed" % (title, how))
         return ["--name", title] + extra
@@ -2374,6 +2630,16 @@ def launch_named(extra, level, stream, before, args):
     return out
 
 
+def ledger_row_name(args, session_id):
+    """The title in the guide's Sessions row for session_id, without its [id6], or "" (no ledger, no row)."""
+    try:
+        ledger = os.path.expanduser(args.ledger) if getattr(args, "ledger", None) else guide_ledger()
+        cell = session_levels(ledger)[session_id[:6].lower()][1] if ledger else ""
+    except (OSError, KeyError):
+        return ""
+    return re.sub(r"\s*\[[0-9a-fA-F]{6,36}\]", "", cell).strip()
+
+
 RESUME_FLAGS = ("--resume", "-r", "--continue", "-c")
 
 
@@ -2385,16 +2651,14 @@ def resumes(extra):
 
 def predecessor_name(session_id):
     """The bare name of the session a successor takes over from: its job's name with the level, closed mark and icon off."""
-    try:
-        with open(os.path.join(config_dir(), "jobs", session_id[:8], "state.json")) as f:
-            name = (json.load(f).get("name") or "").strip()
-    except (OSError, ValueError):
+    name = str(job_info(session_id).get("name") or "").strip()
+    if not name:
         return ""
     closed = done_prefix().strip()  # worker_title takes the closed mark off only when it is putting one on
     if closed and name.startswith(closed):
         name = name[len(closed):].lstrip()
     icons = title_icons(session_id)
-    return worker_title(None, name, "", (icons[0],) + tuple(icons[1]) + ("\0",)) or name
+    return worker_title(None, name, "", (icons[0],) + tuple(icons[1]) + ("\0",), sid=session_id) or name
 
 
 def write_successor_note(ledger, before, sid, claude_args):
@@ -2640,7 +2904,7 @@ def retitle_stopped_job(session_id, content=DONE):
         if session_alive(session_id):
             return ("its process is still running: its title changes on its next prompt (send it CLOSE), or at a guide's "
                     "next prompt after the process ends")
-        name = worker_title(content, state["name"], *title_icons(session_id))
+        name = worker_title(content, state["name"], *title_icons(session_id), sid=session_id)
         if not name:
             return None
         state["name"] = name
@@ -2656,8 +2920,9 @@ def settle_closed():
     """Finish `done` for every closed session whose job still has its old name: rename it if its process has ended.
 
     `done` can't rename a session a process still holds, and a closed session never gets another prompt on its own, so
-    the rename has to be retried. Returns the ids a running process holds at a colored title; only a prompt can change
-    those. One with a plain title isn't returned, since a check mark isn't worth a turn: it is renamed when it ends."""
+    the rename has to be retried. Returns the ids a running process holds at a title with something to take off (a
+    prefix, or only the session's own [id8] tag); only a prompt can change those. One with nothing to take off
+    isn't returned, since a check mark isn't worth a turn: it is renamed when it ends."""
     held = []
     for path in glob.glob(os.path.join(config_dir(), "session-guide", "guides", "*")):
         sid = os.path.basename(path)
@@ -2669,13 +2934,14 @@ def settle_closed():
         except (OSError, ValueError):
             continue
         if state.get("sessionId") != sid or not worker_title(
-                DONE, state.get("name") or "", *title_icons(sid)):
+                DONE, state.get("name") or "", *title_icons(sid), sid=sid):
             continue
         if not session_alive(sid):
             retitle_stopped_job(sid)
         else:
             watch_closed(sid)  # a plain title included: the check mark lands the moment its process ends
-            if worker_title(UNGUIDED, state["name"]):  # it has a prefix to take off
+            # it has something to take off: a prefix, or with sid also just its own [id8] tag (UNGUIDED drops both)
+            if worker_title(UNGUIDED, state["name"], sid=sid):
                 held.append(sid)
     return sorted(held)
 
@@ -2796,8 +3062,9 @@ def sync_session_titles(session_id, content):
             before = json.dumps(state)
             if content in WORKER_MARKERS + (DONE, None):
                 icons = title_icons(session_id)
-                state["origin"] = worker_title(content, state.get("origin") or "", *icons) or state.get("origin") or ""
-                last_set = worker_title(content, state.get("last_set") or "", *icons)
+                state["origin"] = (worker_title(content, state.get("origin") or "", *icons, sid=session_id)
+                                   or state.get("origin") or "")
+                last_set = worker_title(content, state.get("last_set") or "", *icons, sid=session_id)
                 if last_set:  # a resume restores last_set; keep the old one known, so it isn't read as a rename
                     state["history"] = (state.get("history") or []) + [last_set]
                     state["pinned"] = pin(state, last_set)
@@ -2805,7 +3072,7 @@ def sync_session_titles(session_id, content):
                 # `launch -- --name X` makes Claude Code set the bare name after our prefixed title: that flip must read
                 # as ours, not as a rename the plugin adopts as the origin (and so loses the icon for good)
                 for n, title in enumerate((state["origin"], state.get("last_set") or "")):
-                    bare = worker_title(None, title, "", (icons[0],) + icons[1] + ("\0",))  # "\0": strip with no icons
+                    bare = worker_title(None, title, "", (icons[0],) + icons[1] + ("\0",), sid=session_id)  # "\0": strip with no icons
                     if n == 0:  # what a manual rename keeps in front of the new name: the prefix and stream icon
                         front = title[:-len(bare)] if bare and title.endswith(bare) else ""
                         state["decoration"] = front if front and not front[-1].isalnum() else ""

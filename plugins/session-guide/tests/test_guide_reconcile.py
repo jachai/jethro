@@ -67,7 +67,7 @@ class ReconcileBase(unittest.TestCase):
                                                                  "SESSION_GUIDE_CLAUDE", "SESSION_GUIDE_GUIDED_PREFIX",
                                                                  "SESSION_GUIDE_WATCHED_PREFIX")}
         env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_AUDIT_HOURS="0", SESSION_GUIDE_FOLLOWUP_HOURS="0",
-                   SESSION_GUIDE_GH="0", PYTHONDONTWRITEBYTECODE="1",
+                   SESSION_GUIDE_GH="0", SESSION_GUIDE_AGENTS="0", PYTHONDONTWRITEBYTECODE="1",
                    SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull)  # macOS python caches bytecode under HOME
         self.env = mock.patch.dict(os.environ, env, clear=True)
         self.env.start()
@@ -80,7 +80,7 @@ class ReconcileBase(unittest.TestCase):
         with open(self.ledger, "w") as f:
             f.write(text)
 
-    def job(self, sid, state="done", result="", detail="", ago=600, text="", alive=False, transcript=None):
+    def job(self, sid, state="done", result="", detail="", ago=600, text="", alive=False, transcript=None, flight=None):
         """A job folder for sid, ended `ago` seconds ago (or still working), and its process file."""
         now = time.time()
         folder = os.path.join(self.cfg, "jobs", sid[:8])
@@ -88,7 +88,8 @@ class ReconcileBase(unittest.TestCase):
         with open(os.path.join(folder, "state.json"), "w") as f:
             json.dump({"state": state, "detail": detail or result, "output": {"result": result or None},
                        "sessionId": sid, "name": "worker", "createdAt": iso(now - ago - 3600),
-                       "updatedAt": iso(now - ago), "firstTerminalAt": None, "linkScanPath": transcript or ""}, f)
+                       "updatedAt": iso(now - ago), "firstTerminalAt": None, "linkScanPath": transcript or "",
+                       "inFlight": flight}, f)
         with open(os.path.join(folder, "timeline.jsonl"), "w") as f:
             f.write(json.dumps({"at": iso(now - ago - 120), "state": "working", "detail": "working", "text": ""}) + "\n")
             f.write(json.dumps({"at": iso(now - ago), "state": state, "detail": detail or result, "text": text}) + "\n")
@@ -167,6 +168,13 @@ class ReconcileTest(ReconcileBase):
         self.handed_off_relay()
         self.write_ledger(LEDGER.replace("[a7a7a7] | MANAGED", "[a7a7a7] | HANDED OFF"))
         self.assertEqual(self.kinds(), [])
+
+    def test_a_done_worker_still_running_background_tasks_is_not_ended(self):
+        self.job(CLEANUP, result="waiting on my gated run", alive=True, flight={"tasks": 1, "kinds": ["shell"]})
+        self.assertEqual(self.kinds(), [])
+        for passive in ("monitor", "artifact_watch"):  # a passive watch alone is no work: it reads as ended
+            self.job(CLEANUP, result="waiting on my gated run", alive=True, flight={"tasks": 1, "kinds": [passive]})
+            self.assertEqual(self.kinds(), [("ended", "b8b8b8")], passive)
 
     def test_handed_off_to_the_guide_is_a_deliverable_not_a_handoff(self):
         self.job(CLEANUP, result="DONE: cleanup notes handed off to the guide for the user")
@@ -657,15 +665,19 @@ marker = os.path.join(cfg, "session-guide", "guides", sid)
 def seen():
     return open(marker).read().strip() if os.path.isfile(marker) else None
 log = {"argv": sys.argv[1:], "at_start": seen()}
-if "--resume" not in sys.argv:
+if "--resume" not in sys.argv or os.environ.get("FAKE_FAIL"):
     os.makedirs(os.path.join(cfg, "jobs", sid[:8]), exist_ok=True)
-    json.dump({"sessionId": sid, "state": "working"}, open(os.path.join(cfg, "jobs", sid[:8], "state.json"), "w"))
+    state = {"sessionId": sid, "state": "working"}
+    if os.environ.get("FAKE_FAIL"):  # the job fails with the test's detail, after `claude --bg` printed its id
+        state = {"sessionId": sid, "state": "failed", "detail": os.environ["FAKE_FAIL"]}
+    json.dump(state, open(os.path.join(cfg, "jobs", sid[:8], "state.json"), "w"))
 print("backgrounded \u00b7 " + sid[:8], flush=True)
 end = time.time() + 5
 while seen() is None and time.time() < end:  # the worker's first tool call: is the marker there yet?
     time.sleep(0.02)
 log["while_running"] = seen()
 json.dump(log, open(os.path.join(cfg, "fake-claude.json"), "w"))
+sys.exit(int(os.environ.get("FAKE_EXIT") or 0))
 '''
 
 
@@ -675,11 +687,12 @@ DENY_ASK = "--disallowedTools=AskUserQuestion"
 class LaunchTest(ReconcileBase):
     SID = "e2e2e2e2-1111-4222-8333-444455556666"
 
-    def launch(self, *args):
+    def launch(self, *args, **env):
         fake = os.path.join(self.cfg, "fake_claude.py")
         with open(fake, "w") as f:
             f.write(FAKE_CLAUDE)
-        r = self.script("launch", *args, SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), FAKE_SID=self.SID)
+        env = dict(dict(SESSION_GUIDE_LAUNCH_SETTLE="0.3", FAKE_EXIT="0"), **env)
+        r = self.script("launch", *args, SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), FAKE_SID=self.SID, **env)
         with open(os.path.join(self.cfg, "fake-claude.json")) as f:
             return r, json.load(f)
 
@@ -718,16 +731,92 @@ class LaunchTest(ReconcileBase):
         self.assertEqual(log["argv"], ["--bg", DENY_ASK, "--model", "sonnet", "brief: tidy the notes"])
         self.assertIn("warning: no --name", r.stdout)
 
-    def test_a_resumed_session_keeps_its_title(self):
+    def test_a_resumed_session_is_named_with_the_prefix_like_a_new_one(self):
+        """12-14: four resumed workers ran under their old auto titles ("notes helper tests") with no prefix."""
         r, log = self.launch("--", "--resume", self.SID, "You are 'billing lead (3)', go on")
-        self.assertNotIn("--name", log["argv"])
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) [%s] " % self.SID[:8] + "billing lead (3)"])
+        for args in (["--resume=" + self.SID, "You are 'x lead', go"], ["-r", self.SID, "You are 'x lead', go"]):
+            r, log = self.launch("--", *args)
+            self.assertIn("\U0001f7e7\U0001f7e7 (g) [e2e2e2e2] x lead", log["argv"], args)
 
-    def test_every_resume_form_keeps_the_title(self):
-        for args in (["--resume=" + self.SID, "You are 'billing lead (3)', go on"], ["-r", self.SID, "You are 'x lead', go"],
-                     ["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
+    def test_a_resumed_session_with_no_name_in_its_brief_takes_its_ledger_row_then_its_own_title(self):
+        with open(self.ledger, "a") as f:
+            f.write("\n## Sessions\n| Title [id6] | Level |\n|---|---|\n| notes lead [%s] | MANAGED |\n" % self.SID[:6])
+        r, log = self.launch("--ledger", self.ledger, "--", "--resume", self.SID, "RESUME. Decision 2482")
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) [%s] " % self.SID[:8] + "notes lead"])
+        self.assertIn("(its Sessions row)", r.stdout)
+        os.makedirs(os.path.join(self.cfg, "jobs", self.SID[:8]), exist_ok=True)
+        with open(os.path.join(self.cfg, "jobs", self.SID[:8], "state.json"), "w") as f:
+            json.dump({"sessionId": self.SID, "state": "done", "name": "notes helper tests"}, f)
+        r, log = self.launch("--", "--resume", self.SID, "RESUME. Decision 2482")
+        self.assertEqual(log["argv"][2:4], ["--name", "\U0001f7e7\U0001f7e7 (g) [e2e2e2e2] notes helper tests"])
+
+    def test_continue_names_no_session_so_it_keeps_its_title(self):
+        for args in (["--name", "atlas", "--continue"], ["-c", "--name", "atlas"]):
             r, log = self.launch("--", *args)
             self.assertEqual([a for a in log["argv"] if a.startswith("\U0001f7e7")], [], args)
             self.assertNotIn("naming it", r.stdout)
+
+    def test_several_flags_in_one_argument_are_refused_before_anything_starts(self):
+        """12-14: zsh passed an unquoted $FLAGS as one argument and four launches died with "unknown option"."""
+        r = self.script("launch", "--", "--disallowedTools Artifact Workflow --strict-mcp-config", "You are 'x', go",
+                        SESSION_GUIDE_CLAUDE="false")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("several flags in ONE argument", r.stdout + r.stderr)
+        self.assertIn("${=VAR}", r.stdout + r.stderr)
+        self.assertEqual(gt.joined_flags(["--name=two words", "--model", "x", "a brief with -- spaces"]), "")
+        self.assertEqual(gt.joined_flags(["--model sonnet --resume abc"]), "--model sonnet --resume abc")  # a lone one
+        self.assertEqual(gt.joined_flags(["--append-system-prompt=Use --help first", "go"]), "")  # "=": a value
+
+    def test_a_job_that_dies_before_init_is_reported_failed_not_launched(self):
+        detail = "exit 1 before init \u2014 error: unknown option '--disallowedTools Artifact'"
+        r, log = self.launch("--", "You are 'x lead', go", FAKE_FAIL=detail)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("FAILED: job [e2e2e2e2] ended before it started: " + detail, r.stdout)
+        self.assertNotIn("launched [", r.stdout)
+        self.assertIn("claude rm e2e2e2e2", r.stdout)
+
+    def test_a_failure_that_is_not_before_init_prints_no_rm(self):
+        r, log = self.launch("--", "You are 'x lead', go", FAKE_FAIL="exit 1 after 40 turns")  # it may have done work
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("FAILED: job [e2e2e2e2] ended: exit 1 after 40 turns. Check it with peek.py", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
+
+    def test_continue_onto_a_closed_session_keeps_its_level_and_asks_for_no_row(self):
+        gt.write_marker(self.SID, gt.DONE)
+        r, log = self.launch("--", "--continue")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("launched [e2e2e2e2]; a guide or closed session: not marked, no row", r.stdout)
+        self.assertNotIn("Sessions row", r.stdout)
+        self.assertEqual(gt.marker_content(self.SID), gt.DONE)
+
+    def test_a_failed_resume_keeps_the_session_and_prints_no_rm(self):
+        r, log = self.launch("--", "--resume", self.SID, "You are 'x lead', go", FAKE_FAIL="exit 1 before init")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("stays resumable", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
+        self.assertIsNone(gt.marker_content(self.SID))  # its level is set back: it had none
+        r, log = self.launch("--", "--continue", FAKE_FAIL="exit 1 before init")  # --continue resumes too: no id known
+        self.assertIn("stays resumable", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
+
+    def test_a_nonzero_exit_without_a_failed_state_is_no_failure_to_remove(self):
+        r, log = self.launch("--", "You are 'x lead', go", FAKE_EXIT="2")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("claude exited 2 after printing job [e2e2e2e2]", r.stdout)
+        self.assertNotIn("claude rm", r.stdout)
+
+    def test_every_resume_spelling_is_checked_and_marked_first(self):
+        self.transcript(self.SID, [])
+        for args in (["--resume=" + self.SID, "go"], ["-r", self.SID, "go"], ["-r", self.SID[:6], "go"],
+                     ["--model", "x", "--resume=" + self.SID]):
+            gt.write_marker(self.SID, gt.DONE)
+            r = self.script("launch", "--", *args, SESSION_GUIDE_CLAUDE="false")
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("is a guide or closed", r.stdout + r.stderr, args)
+            os.remove(gt.marker(self.SID))
+            r, log = self.launch("--", *args)
+            self.assertEqual(log["at_start"], "guided", args)
 
     def test_a_short_brief_name_still_counts(self):
         r, log = self.launch("--", "You are 'QA', look")

@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(SCRIPT))
 import guide_title as gt  # noqa: E402
 GUIDE = "c0ffee12-3456-4789-8abc-def012345678"
 WORKER = "fa11ed00-1234-4567-89ab-cdef01234567"
-TITLE = "🟥🟥 Sessions Manager · release-2026-10-27 (2 managed · 1 watched · 0 active · 0 new) 🟥🟥"
+TITLE = "🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 (0 working · 2 managed · 1 watched · 0 active · 0 new) 🟥🟥"
 LEDGER = """# release-2026-10-27 — guide ledger
 Guide: 'release guide' [c0ffee12] since 10-27 09:00
 
@@ -90,7 +90,7 @@ class GuideTitleBase(unittest.TestCase):
                if k not in ("CLAUDE_CODE_SESSION_ID", "SESSION_GUIDE_TITLE", "SESSION_GUIDE_GUIDED_PREFIX",
                             "SESSION_GUIDE_DONE_PREFIX", "SESSION_GUIDE_WATCHED_PREFIX", "SESSION_GUIDE_ACTIVE_PREFIX",
                             "SESSION_GUIDE_NEW_SESSION_MINUTES", "SESSION_GUIDE_SLEEP_HOURS")}
-        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0",  # never the network, nor ~/.claude.json
+        env.update(CLAUDE_CONFIG_DIR=self.cfg, HOME=self.cfg, SESSION_GUIDE_GH="0", SESSION_GUIDE_AGENTS="0",  # never the network, nor ~/.claude.json
                    SESSION_GUIDE_MEMORY='{"free_pct": 60, "swap_pct": 10, "total_mb": 18432}', SESSION_GUIDE_PS_FILE=os.devnull,  # nor this machine's memory and processes
                    SESSION_GUIDE_FINISHED_HOURS="0",  # the finished paragraph is tested in test_guide_finished
                    SESSION_GUIDE_SETTLE_HOURS="0")  # no closed-session watcher lingers after a test; the watcher tests turn it on
@@ -169,7 +169,7 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         with open(self.ledger, "w") as f:
             f.write(LEDGER.replace("| design spike [b5c6d7] | WATCHED", "| design spike [b5c6d7] | MANAGED"))
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (3 managed · 0 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 (0 working · 3 managed · 0 watched · 0 active · 0 new) 🟥🟥")
 
     def test_title_format_can_be_overridden(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -222,12 +222,15 @@ class GuideTitleTest(GuideTitleBase):
 
     def test_retired_guide_gets_the_faded_red_title_and_never_red_again(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
-        self.assertEqual(self.run_script("retire", GUIDE).returncode, 0)
+        retired = self.run_script("retire", GUIDE)
+        self.assertEqual(retired.returncode, 0)
+        self.assertIn("claude stop c0ffee12", retired.stdout)  # D2489: stop only, never rm
+        self.assertNotIn("claude rm", retired.stdout)
         for event in ("UserPromptSubmit", "SessionStart"):
             output = json.loads(self.hook(event=event).stdout)
             self.assertIn("you are a RETIRED guide", output["hookSpecificOutput"].pop("additionalContext"))
             self.assertEqual(output, {"hookSpecificOutput": {
-                "hookEventName": event, "sessionTitle": "🎟️🎟️ Sessions Manager (retired) 🎟️🎟️"}})
+                "hookEventName": event, "sessionTitle": "🎟️🎟️ Sessions Manager [c0ffee12] (retired) 🎟️🎟️"}})
         self.assertNotEqual(self.run_script("mark", self.ledger, "--session", GUIDE).returncode, 0)
         self.assertIn("(retired)", self.hook().stdout)
 
@@ -241,26 +244,26 @@ class GuideTitleTest(GuideTitleBase):
         self.assertEqual(self.run_script("guided", WORKER).returncode, 0)
         title = "housing stage 0 PR A gate · Running e2e2 rows"
         for event in ("UserPromptSubmit", "SessionStart"):
-            self.assertEqual(self.worker_title(title, event), "🟧🟧 (g) " + title)
+            self.assertEqual(self.worker_title(title, event), "🟧🟧 (g) [fa11ed00] " + title)
         self.assertIsNone(self.worker_title(""))  # no title yet: nothing to prefix
 
     def test_guided_prefix_is_idempotent(self):
         self.run_script("guided", WORKER)
         self.run_script("guided", WORKER)
-        self.assertIsNone(self.worker_title("🟧🟧 (g) billing lead · Waiting on CI"))  # focus updates keep it: no output
-        self.assertEqual(self.worker_title("🟧🟧 (g) 🟧🟧 (g) billing lead"), "🟧🟧 (g) billing lead")
-        self.assertEqual(self.worker_title("(g)billing lead"), "🟧🟧 (g) billing lead")
+        self.assertIsNone(self.worker_title("🟧🟧 (g) [fa11ed00] billing lead · Waiting on CI"))  # focus updates keep it: no output
+        self.assertEqual(self.worker_title("🟧🟧 (g) 🟧🟧 (g) billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
+        self.assertEqual(self.worker_title("(g)billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
 
     def test_a_title_with_the_old_bare_g_is_upgraded(self):
         self.run_script("guided", WORKER)
-        self.assertEqual(self.worker_title("(g) billing lead · Waiting on CI"), "🟧🟧 (g) billing lead · Waiting on CI")
-        self.assertEqual(self.worker_title("(g) (g) billing lead"), "🟧🟧 (g) billing lead")
-        self.assertEqual(self.worker_title("🟧🟧 billing lead"), "🟧🟧 (g) billing lead")
+        self.assertEqual(self.worker_title("(g) billing lead · Waiting on CI"), "🟧🟧 (g) [fa11ed00] billing lead · Waiting on CI")
+        self.assertEqual(self.worker_title("(g) (g) billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
+        self.assertEqual(self.worker_title("🟧🟧 billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
 
     def test_guided_prefix_can_be_overridden(self):
         self.run_script("guided", WORKER)
-        self.assertEqual(self.worker_title("billing lead", SESSION_GUIDE_GUIDED_PREFIX="[g] "), "[g] billing lead")
-        self.assertIsNone(self.worker_title("[g] billing lead", SESSION_GUIDE_GUIDED_PREFIX="[g] "))
+        self.assertEqual(self.worker_title("billing lead", SESSION_GUIDE_GUIDED_PREFIX="[g] "), "[g] [fa11ed00] billing lead")
+        self.assertIsNone(self.worker_title("[g] [fa11ed00] billing lead", SESSION_GUIDE_GUIDED_PREFIX="[g] "))
 
     def test_unguided_takes_the_prefix_off_then_drops_the_marker(self):
         self.run_script("guided", WORKER)
@@ -285,19 +288,19 @@ class GuideTitleTest(GuideTitleBase):
         self.assertEqual(self.run_script("watched", WORKER).returncode, 0)
         title = "design spike · Reading the diff"
         for event in ("UserPromptSubmit", "SessionStart"):
-            self.assertEqual(self.worker_title(title, event), "⬜⬜ " + title)
-        self.assertIsNone(self.worker_title("⬜⬜ " + title))  # focus updates keep it: no output
-        self.assertEqual(self.worker_title("⬜⬜ ⬜⬜ design spike"), "⬜⬜ design spike")
+            self.assertEqual(self.worker_title(title, event), "⬜⬜ [fa11ed00] " + title)
+        self.assertIsNone(self.worker_title("⬜⬜ [fa11ed00] " + title))  # focus updates keep it: no output
+        self.assertEqual(self.worker_title("⬜⬜ ⬜⬜ design spike"), "⬜⬜ [fa11ed00] design spike")
         self.assertIsNone(self.worker_title(""))  # no title yet: nothing to prefix
-        self.assertEqual(self.worker_title("design spike", SESSION_GUIDE_WATCHED_PREFIX="[w] "), "[w] design spike")
+        self.assertEqual(self.worker_title("design spike", SESSION_GUIDE_WATCHED_PREFIX="[w] "), "[w] [fa11ed00] design spike")
 
     def test_guided_and_watched_swap_prefixes(self):
         self.run_script("guided", WORKER)
         self.run_script("watched", WORKER)
-        self.assertEqual(self.worker_title("🟧🟧 (g) billing lead"), "⬜⬜ billing lead")
-        self.assertEqual(self.worker_title("(g) billing lead"), "⬜⬜ billing lead")
+        self.assertEqual(self.worker_title("🟧🟧 (g) billing lead"), "⬜⬜ [fa11ed00] billing lead")
+        self.assertEqual(self.worker_title("(g) billing lead"), "⬜⬜ [fa11ed00] billing lead")
         self.run_script("guided", WORKER)
-        self.assertEqual(self.worker_title("⬜⬜ billing lead"), "🟧🟧 (g) billing lead")
+        self.assertEqual(self.worker_title("⬜⬜ billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
 
     def test_unwatched_takes_the_prefix_off_then_drops_the_marker(self):
         self.run_script("watched", WORKER)
@@ -316,12 +319,12 @@ class GuideTitleTest(GuideTitleBase):
         self.assertIn("(retired)", self.hook().stdout)
         self.run_script("done", WORKER)
         self.assertNotEqual(self.run_script("watched", WORKER).returncode, 0)
-        self.assertEqual(self.worker_title("billing lead"), "✅ billing lead")
+        self.assertEqual(self.worker_title("billing lead"), "✅ [fa11ed00] billing lead")
 
     def test_a_watched_session_that_becomes_the_guide_loses_the_prefix(self):
         self.run_script("watched", WORKER)
         self.assertEqual(self.run_script("mark", self.ledger, "--session", WORKER).returncode, 0)
-        self.assertEqual(self.worker_title("⬜⬜ billing lead"), TITLE)
+        self.assertEqual(self.worker_title("⬜⬜ billing lead"), TITLE.replace("c0ffee12", "fa11ed00"))
 
     def titles_state(self, session_id=WORKER, **state):
         """Write a session-titles state file, the way that plugin does; returns a function that reads it back."""
@@ -336,28 +339,28 @@ class GuideTitleTest(GuideTitleBase):
                                  history=["billing lead · Waiting on CI"])
         self.run_script("guided", WORKER)
         state = read()
-        self.assertEqual(state["origin"], "🟧🟧 (g) billing lead")
+        self.assertEqual(state["origin"], "🟧🟧 (g) [fa11ed00] billing lead")
         self.assertEqual(state["focus"], "Waiting on CI")
-        self.assertEqual(state["last_set"], "🟧🟧 (g) billing lead · Waiting on CI")
+        self.assertEqual(state["last_set"], "🟧🟧 (g) [fa11ed00] billing lead · Waiting on CI")
         self.assertIn("billing lead · Waiting on CI", state["history"])  # its title now still reads as its own
 
     def test_session_titles_origin_follows_every_level_change(self):
         read = self.titles_state(origin="(g) billing lead", last_set="(g) billing lead")
         self.run_script("guided", WORKER)
-        self.assertEqual(read()["origin"], "🟧🟧 (g) billing lead")  # an origin adopted from the old prefix upgrades
+        self.assertEqual(read()["origin"], "🟧🟧 (g) [fa11ed00] billing lead")  # an origin adopted from the old prefix upgrades
         self.run_script("watched", WORKER)
-        self.assertEqual(read()["origin"], "⬜⬜ billing lead")
+        self.assertEqual(read()["origin"], "⬜⬜ [fa11ed00] billing lead")
         self.run_script("unwatched", WORKER)
         self.assertEqual(read()["origin"], "billing lead")
         self.run_script("guided", WORKER)
         self.run_script("done", WORKER)
-        self.assertEqual(read()["origin"], "✅ billing lead")
+        self.assertEqual(read()["origin"], "✅ [fa11ed00] billing lead")
 
     def test_the_hook_syncs_a_session_marked_before_this_version(self):
         self.run_script("guided", WORKER)
         read = self.titles_state(origin="billing lead", last_set="billing lead")
-        self.assertEqual(self.worker_title("billing lead"), "🟧🟧 (g) billing lead")
-        self.assertEqual(read()["origin"], "🟧🟧 (g) billing lead")
+        self.assertEqual(self.worker_title("billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
+        self.assertEqual(read()["origin"], "🟧🟧 (g) [fa11ed00] billing lead")
 
     def test_the_bare_names_are_known_to_session_titles_so_a_name_flip_is_not_a_rename(self):
         """`launch -- --name X` shows the bare name after our prefixed title; the plugin must read it as its own."""
@@ -365,12 +368,12 @@ class GuideTitleTest(GuideTitleBase):
                                  history=["billing lead · Waiting on CI"])
         self.run_script("guided", WORKER)
         state = read()
-        self.assertEqual(state["origin"], "🟧🟧 (g) billing lead")
+        self.assertEqual(state["origin"], "🟧🟧 (g) [fa11ed00] billing lead")
         self.assertIn("billing lead", state["history"])
         self.assertIn("billing lead · Waiting on CI", state["history"])
-        self.assertIn("🟧🟧 (g) billing lead · Waiting on CI", state["history"] + [state["last_set"]])
+        self.assertIn("🟧🟧 (g) [fa11ed00] billing lead · Waiting on CI", state["history"] + [state["last_set"]])
         self.assertIn("billing lead", state["pinned"])  # session-titles keeps these past its 8-title cap
-        self.assertEqual(state["decoration"], "🟧🟧 (g) ")  # what a manual rename keeps in front of the new name
+        self.assertEqual(state["decoration"], "🟧🟧 (g) [fa11ed00] ")  # what a manual rename keeps in front of the new name
         self.assertEqual(len(state["history"]), len(set(state["history"])))
         self.assertNotIn("", state["history"])
         self.run_script("guided", WORKER)  # again: nothing is added twice
@@ -393,7 +396,7 @@ class GuideTitleTest(GuideTitleBase):
         with open(path, "w") as f:
             f.write("{broken")
         self.assertEqual(self.run_script("guided", WORKER).returncode, 0)
-        self.assertEqual(self.worker_title("billing lead"), "🟧🟧 (g) billing lead")
+        self.assertEqual(self.worker_title("billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
         with open(path) as f:
             self.assertEqual(f.read(), "{broken")
 
@@ -406,7 +409,7 @@ class GuideTitleTest(GuideTitleBase):
                             .returncode, 0)
         self.assertFalse(os.path.exists(os.path.join(self.cfg, "session-guide", "guides", WORKER)))
         self.assertEqual(self.run_script("guided", CLAUDE_CODE_SESSION_ID=WORKER).returncode, 0)  # no id: this one
-        self.assertEqual(self.worker_title("billing lead"), "🟧🟧 (g) billing lead")
+        self.assertEqual(self.worker_title("billing lead"), "🟧🟧 (g) [fa11ed00] billing lead")
 
     def test_an_id_prefix_resolves_from_a_worktree_project_folder(self):
         for proj in ("-tmp-repo", "-tmp-repo--claude-worktrees-billing"):  # moved into a worktree mid-session
@@ -420,7 +423,7 @@ class GuideTitleTest(GuideTitleBase):
     def test_a_guided_worker_that_becomes_the_guide_loses_the_prefix(self):
         self.run_script("guided", WORKER)
         self.assertEqual(self.run_script("mark", self.ledger, "--session", WORKER).returncode, 0)
-        self.assertEqual(self.worker_title("(g) billing lead"), TITLE)
+        self.assertEqual(self.worker_title("(g) billing lead"), TITLE.replace("c0ffee12", "fa11ed00"))
 
     def test_new_count_and_context_come_from_a_live_sweep(self):
         self.keep_open_rows_alive()
@@ -434,7 +437,7 @@ class GuideTitleTest(GuideTitleBase):
         self.transcript("33333333-0000-4000-8000-000000000000", "closed one")
         self.run_script("done", "33333333-0000-4000-8000-000000000000")
         self.transcript("44444444-0000-4000-8000-000000000000", "new one")
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (2 managed · 1 watched · 0 active · 1 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 (0 working · 2 managed · 1 watched · 0 active · 1 new) 🟥🟥")
         output = json.loads(self.hook(SESSION_GUIDE_NEW_SESSION_MINUTES="0").stdout)["hookSpecificOutput"]
         self.assertIn("'new one' [44444444]", output["additionalContext"])
         self.assertIn("AskUserQuestion", output["additionalContext"])  # no default: the guide asks, as before
@@ -502,13 +505,13 @@ class GuideTitleTest(GuideTitleBase):
 
     def test_active_session_gets_the_blue_blocks(self):
         self.assertEqual(self.run_script("active", WORKER).returncode, 0)
-        self.assertEqual(self.worker_title("notes cleanup"), "🟦🟦 notes cleanup")
-        self.assertIsNone(self.worker_title("🟦🟦 notes cleanup"))
+        self.assertEqual(self.worker_title("notes cleanup"), "🟦🟦 [fa11ed00] notes cleanup")
+        self.assertIsNone(self.worker_title("🟦🟦 [fa11ed00] notes cleanup"))
         self.run_script("watched", WORKER)
-        self.assertEqual(self.worker_title("🟦🟦 notes cleanup"), "⬜⬜ notes cleanup")
+        self.assertEqual(self.worker_title("🟦🟦 notes cleanup"), "⬜⬜ [fa11ed00] notes cleanup")
         self.run_script("active", WORKER)
-        self.assertEqual(self.worker_title("🟧🟧 (g) notes cleanup"), "🟦🟦 notes cleanup")
-        self.assertEqual(self.worker_title("notes", SESSION_GUIDE_ACTIVE_PREFIX="[a] "), "[a] notes")
+        self.assertEqual(self.worker_title("🟧🟧 (g) notes cleanup"), "🟦🟦 [fa11ed00] notes cleanup")
+        self.assertEqual(self.worker_title("notes", SESSION_GUIDE_ACTIVE_PREFIX="[a] "), "[a] [fa11ed00] notes")
         self.run_script("unguided", WORKER)
         self.assertEqual(self.worker_title("🟦🟦 notes cleanup"), "notes cleanup")
 
@@ -520,6 +523,65 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("done", WORKER)
         self.assertNotEqual(self.run_script("active", WORKER).returncode, 0)
 
+    def test_the_title_counts_jobs_the_way_the_agents_view_does(self):
+        self.keep_open_rows_alive()
+        self.run_script("mark", self.ledger, "--session", GUIDE)
+        ids = ["7777770%d-0000-4000-8000-000000000000" % n for n in range(8)]
+        self.run_job(ids[0])  # Working
+        self.run_job(ids[1], alive=False)  # Working in the agents view too: it reads the state, not the process
+        self.run_job(ids[2], state="blocked")  # Needs input
+        self.run_job(ids[3], state="done")  # Completed, nothing in flight
+        for sid, flight, alive in ((ids[4], {"tasks": 2, "kinds": ["monitor", "local_bash"]}, True),
+                                   (ids[5], {"tasks": 1, "kinds": ["monitor"]}, True),  # only a monitor: finished
+                                   (ids[6], {"tasks": 1, "kinds": ["local_bash"]}, False)):  # no process any more
+            self.run_job(sid, state="done", alive=alive)
+            path = os.path.join(self.cfg, "jobs", sid[:8], "state.json")
+            with open(path, "w") as f:
+                json.dump({"state": "done", "sessionId": sid, "inFlight": flight}, f)
+        self.run_job(ids[7], state="done")  # Ready for review: done, still held, with a worktree to look at
+        with open(os.path.join(self.cfg, "jobs", ids[7][:8], "state.json"), "w") as f:
+            json.dump({"state": "done", "sessionId": ids[7], "worktreePath": self.cfg,
+                       "inFlight": {"tasks": 1, "kinds": ["local_bash"]}}, f)
+        self.assertIn("(2 working · 1 need you · 1 to review · 1 in background · 2 managed · 1 watched",
+                      self.guide_title())
+        self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/1/1")
+        self.assertIn("claude stop 77777707", self.run_script("done", ids[7]).stdout)  # closing names the stop
+        os.remove(os.path.join(self.cfg, "sessions", ids[7][:8] + ".json"))  # the stop took effect: no process holds it
+        self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{working}/{needs}/{review}/{background}"), "2/1/0/1")
+
+    def test_the_live_states_come_from_claude_agents_json_first(self):
+        """state.json lags the agents view: a job it still calls done can already be working again."""
+        ids = ["8888880%d-0000-4000-8000-000000000000" % n for n in range(3)]
+        for sid in ids:
+            self.run_job(sid, state="done")
+        listed = [dict(sessionId=ids[0], state="working"), dict(sessionId=ids[1], state="blocked"),
+                  dict(sessionId=ids[2], state="done")]
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg), mock.patch.object(gt, "agents_json",
+                                                                                         return_value=listed):
+            self.assertEqual(gt.job_buckets(), dict(working=1, needs=1, review=0, background=0))
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
+            self.assertIsNone(gt.agents_json())  # another config folder: never the real agents list
+            self.assertEqual(gt.job_buckets()["working"], 0)  # state.json says done for all three
+
+    def test_claude_agents_json_never_outruns_the_hook(self):
+        env = dict(os.environ, SESSION_GUIDE_AGENTS="1", SESSION_GUIDE_HOOK_SECONDS="4", HOME=self.cfg,
+                   CLAUDE_CONFIG_DIR=os.path.join(self.cfg, ".claude"))  # the default profile of a made-up home
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(gt, "HOOK_STARTED", [time.time() - 3600]), \
+                mock.patch("subprocess.run") as run:
+            self.assertIsNone(gt.agents_json())  # the hook's time is spent: state.json answers instead
+            run.assert_not_called()
+
+    def test_a_done_worker_with_a_background_task_is_still_working(self):
+        billing = "3fa9c100-0000-4000-8000-000000000000"
+        self.run_job(billing, state="done")
+        with open(os.path.join(self.cfg, "jobs", billing[:8], "state.json"), "w") as f:
+            json.dump({"state": "done", "sessionId": billing, "inFlight": {"tasks": 1, "kinds": ["local_bash"]}}, f)
+        self.transcript(billing)
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
+            self.assertEqual([w["id"] for w in gt.working_workers(self.ledger)], ["3fa9c1"])
+            unsettled = gt.settle_status(self.ledger, idle_hours=0)["unsettled"]
+            self.assertNotIn("3fa9c1", [u["id"] for u in unsettled])  # busy in the background: nothing to settle
+
     def test_title_placeholders(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{managed}/{watched}/{active}/{new} of {tracked}"),
@@ -530,7 +592,7 @@ class GuideTitleTest(GuideTitleBase):
         host = socket.gethostname().split(".")[0]
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="{slug} on {host}: {managed}"),
                          "release-2026-10-27 on %s: 2" % host)
-        self.assertTrue(self.guide_title().startswith("🟥🟥 Sessions Manager · release-2026-10-27 ("))
+        self.assertTrue(self.guide_title().startswith("🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 ("))
         # a custom title from before {slug} and {host} existed still renders
         self.assertEqual(self.guide_title(SESSION_GUIDE_TITLE="🟥🟥 Sessions Manager · hub ({managed} managed) 🟥🟥"),
                          "🟥🟥 Sessions Manager · hub (2 managed) 🟥🟥")
@@ -539,12 +601,12 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("guided", WORKER)
         self.assertEqual(self.run_script("done", WORKER).returncode, 0)
         for event in ("UserPromptSubmit", "SessionStart"):
-            self.assertEqual(self.worker_title("(g) billing lead · PR merged", event), "✅ billing lead · PR merged")
-        self.assertIsNone(self.worker_title("✅ billing lead · PR merged"))  # already right: no output
-        self.assertEqual(self.worker_title("✅ (g) ✅ billing lead"), "✅ billing lead")
-        self.assertEqual(self.worker_title("🟧🟧 (g) billing lead"), "✅ billing lead")
-        self.assertEqual(self.worker_title("⬜⬜ billing lead"), "✅ billing lead")
-        self.assertEqual(self.worker_title("billing lead", SESSION_GUIDE_DONE_PREFIX="[done] "), "[done] billing lead")
+            self.assertEqual(self.worker_title("(g) billing lead · PR merged", event), "✅ [fa11ed00] billing lead · PR merged")
+        self.assertIsNone(self.worker_title("✅ [fa11ed00] billing lead · PR merged"))  # already right: no output
+        self.assertEqual(self.worker_title("✅ (g) ✅ billing lead"), "✅ [fa11ed00] billing lead")
+        self.assertEqual(self.worker_title("🟧🟧 (g) billing lead"), "✅ [fa11ed00] billing lead")
+        self.assertEqual(self.worker_title("⬜⬜ billing lead"), "✅ [fa11ed00] billing lead")
+        self.assertEqual(self.worker_title("billing lead", SESSION_GUIDE_DONE_PREFIX="[done] "), "[done] [fa11ed00] billing lead")
         self.assertEqual(self.run_script("done", WORKER).returncode, 0)  # a repeat is harmless
         with open(os.path.join(self.cfg, "session-guide", "guides", WORKER)) as f:
             self.assertEqual(f.read(), "done\n")
@@ -554,7 +616,7 @@ class GuideTitleTest(GuideTitleBase):
         self.assertNotEqual(self.run_script("guided", WORKER).returncode, 0)
         self.assertNotEqual(self.run_script("mark", self.ledger, "--session", WORKER).returncode, 0)
         self.assertEqual(self.run_script("unguided", WORKER).returncode, 0)  # left as it is
-        self.assertEqual(self.worker_title("billing lead"), "✅ billing lead")
+        self.assertEqual(self.worker_title("billing lead"), "✅ [fa11ed00] billing lead")
 
     def test_done_refuses_guides_and_empty_ids(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -573,17 +635,17 @@ class GuideTitleTest(GuideTitleBase):
                                    "| search reindex old [a1a1a1] | MANAGED | x | | | | |\n| old lead [c1c1c1] |")
                     .replace("| personal notes [e8f9a0] | IGNORED", "| no id here | MANAGED | x | | | | |\n| personal notes [e8f9a0] | IGNORED"))
         # billing, search reindex (its topmost row; the two rows below it are skipped) and the row with no id
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (3 managed · 1 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 (0 working · 3 managed · 1 watched · 0 active · 0 new) 🟥🟥")
         os.makedirs(os.path.join(self.cfg, "session-guide", "guides"), exist_ok=True)
         self.run_script("done", "3fa9c100-0000-4000-8000-000000000000")
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (2 managed · 1 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 (0 working · 2 managed · 1 watched · 0 active · 0 new) 🟥🟥")
 
     def test_newest_row_level_wins_when_two_rows_name_one_session(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
         with open(self.ledger, "w") as f:
             f.write(LEDGER.replace("| billing export lead [3fa9c1] | MANAGED", "| billing export lead [3fa9c1] | DONE (merged)\n"
                                    "| billing export lead [3fa9c1] | MANAGED"))
-        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager · release-2026-10-27 (1 managed · 1 watched · 0 active · 0 new) 🟥🟥")
+        self.assertEqual(self.guide_title(), "🟥🟥 Sessions Manager [c0ffee12] · release-2026-10-27 (0 working · 1 managed · 1 watched · 0 active · 0 new) 🟥🟥")
 
     def test_done_sets_the_row_level_in_the_guide_ledger(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -593,7 +655,7 @@ class GuideTitleTest(GuideTitleBase):
         self.assertIn("1 row(s)", r.stdout)
         self.assertEqual(open(self.ledger).read(),
                          before.replace("[3fa9c1] | MANAGED | billing lead", "[3fa9c1] | DONE | billing lead"))
-        self.assertIn("(1 managed", self.guide_title())
+        self.assertIn(" · 1 managed", self.guide_title())
 
     def test_done_without_a_findable_ledger_still_closes_and_says_so(self):
         r = self.run_script("done", WORKER)
@@ -619,16 +681,16 @@ class GuideTitleTest(GuideTitleBase):
         r = self.run_script("done", WORKER)
         self.assertIn("state.json", r.stdout)
         state = json.load(open(path))
-        self.assertEqual((state["name"], state["state"], state["intent"]), ("✅ billing lead · Waiting on CI", "done", "keep"))
+        self.assertEqual((state["name"], state["state"], state["intent"]), ("✅ [fa11ed00] billing lead · Waiting on CI", "done", "keep"))
         self.assertEqual(self.run_script("done", WORKER).returncode, 0)  # a repeat changes nothing
-        self.assertEqual(json.load(open(path))["name"], "✅ billing lead · Waiting on CI")
+        self.assertEqual(json.load(open(path))["name"], "✅ [fa11ed00] billing lead · Waiting on CI")
 
     def test_done_leaves_the_job_of_a_live_session_to_its_next_prompt(self):
         path = self.job(WORKER, "🟧🟧 (g) billing lead", alive=True)
         r = self.run_script("done", WORKER)
         self.assertIn("next prompt", r.stdout)
         self.assertEqual(json.load(open(path))["name"], "🟧🟧 (g) billing lead")
-        self.assertEqual(self.worker_title("🟧🟧 (g) billing lead"), "✅ billing lead")  # resumed: follows the marker
+        self.assertEqual(self.worker_title("🟧🟧 (g) billing lead"), "✅ [fa11ed00] billing lead")  # resumed: follows the marker
 
     def test_guide_prompt_renames_a_closed_session_once_its_process_has_ended(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -641,7 +703,7 @@ class GuideTitleTest(GuideTitleBase):
         self.assertEqual(json.load(open(path))["name"], "🟧🟧 (g) billing lead")  # a live process is never edited
         self.job(WORKER, "🟧🟧 (g) billing lead")  # the process ended
         self.assertNotIn("CLOSE message", self.hook().stdout)
-        self.assertEqual(json.load(open(path))["name"], "✅ billing lead")
+        self.assertEqual(json.load(open(path))["name"], "✅ [fa11ed00] billing lead")
 
     def wait_for_name(self, path, name, seconds=5):
         end = time.time() + seconds
@@ -657,7 +719,7 @@ class GuideTitleTest(GuideTitleBase):
         time.sleep(0.3)
         self.assertEqual(json.load(open(path))["name"], "🟧🟧 (g) billing lead")  # alive: nothing renamed yet
         self.job(WORKER, "🟧🟧 (g) billing lead")  # the process ended
-        self.assertEqual(self.wait_for_name(path, "✅ billing lead"), "✅ billing lead")
+        self.assertEqual(self.wait_for_name(path, "✅ [fa11ed00] billing lead"), "✅ [fa11ed00] billing lead")
 
     def test_the_watcher_gives_up_when_the_marker_is_gone(self):
         path = self.job(WORKER, "🟧🟧 (g) billing lead", alive=True)
@@ -673,7 +735,7 @@ class GuideTitleTest(GuideTitleBase):
         self.run_script("done", WORKER)  # no watcher yet: SETTLE_HOURS is 0 here
         self.hook(SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05")
         self.job(WORKER, "billing lead")  # the process ended
-        self.assertEqual(self.wait_for_name(path, "✅ billing lead"), "✅ billing lead")
+        self.assertEqual(self.wait_for_name(path, "✅ [fa11ed00] billing lead"), "✅ [fa11ed00] billing lead")
 
     def test_a_second_watcher_for_the_same_session_exits_at_once(self):
         self.job(WORKER, "billing lead", alive=True)
@@ -685,7 +747,7 @@ class GuideTitleTest(GuideTitleBase):
                                     SESSION_GUIDE_SETTLE_HOURS="1", SESSION_GUIDE_SETTLE_POLL="0.05"))
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))  # the first one holds the lock; this returns
         path = self.job(WORKER, "billing lead")  # the first watcher sees the process end, renames and finishes
-        self.assertEqual(self.wait_for_name(path, "\u2705 billing lead"), "\u2705 billing lead")
+        self.assertEqual(self.wait_for_name(path, "\u2705 [fa11ed00] billing lead"), "\u2705 [fa11ed00] billing lead")
 
     def test_a_watcher_is_not_started_when_the_setting_is_zero(self):
         self.job(WORKER, "billing lead", alive=True)
@@ -702,7 +764,7 @@ class GuideTitleTest(GuideTitleBase):
         self.assertEqual(json.load(open(path))["name"], "billing lead")
         self.job(WORKER, "billing lead")  # the process ended
         self.run_script("sweep", CLAUDE_CODE_SESSION_ID=GUIDE)
-        self.assertEqual(json.load(open(path))["name"], "✅ billing lead")
+        self.assertEqual(json.load(open(path))["name"], "✅ [fa11ed00] billing lead")
 
     def test_sweep_renames_sessions_closed_before_done_could_rename(self):
         self.run_script("mark", self.ledger, "--session", GUIDE)
@@ -710,7 +772,7 @@ class GuideTitleTest(GuideTitleBase):
         with open(os.path.join(self.cfg, "session-guide", "guides", WORKER), "w") as f:
             f.write("done\n")
         self.assertNotIn("Held", self.run_script("sweep", CLAUDE_CODE_SESSION_ID=GUIDE).stdout)
-        self.assertEqual(json.load(open(path))["name"], "✅ billing lead")
+        self.assertEqual(json.load(open(path))["name"], "✅ [fa11ed00] billing lead")
 
     def test_a_worker_prompt_settles_nothing(self):
         path = self.job(WORKER, "🟧🟧 (g) billing lead")
@@ -865,23 +927,32 @@ class ThroughputTest(GuideTitleBase):
         self.assertNotIn("[aa0051]", open(self.ledger).read())
         self.assertEqual(self.run_ok("sweep", self.ledger, CLAUDE_CODE_SESSION_ID=GUIDE), out)  # plain sweep unchanged
 
-    def test_the_hook_splits_new_sessions_at_the_default_and_asks_nothing(self):
+    def test_the_hook_defaults_new_sessions_past_the_default_itself_and_asks_nothing(self):
+        """12-14: the user's own sessions sat as "3 new" for hours: the hook told the guide to run `sweep --defaults`
+        and the guide never did. The hook now writes the rows itself."""
         self.transcript("aa0051ee-0000-4000-8000-000000000000", "old one", started=time.time() - 3600)
         self.transcript("aa0054ee-0000-4000-8000-000000000000", "young one", started=time.time() - 60)
-        text = self.hook_text()
-        old, young = [p for p in text.split("session-guide sweep: ") if "session(s) active" in p]
-        self.assertIn("'old one' [aa0051ee]", old)
-        self.assertNotIn("young one", old)
-        self.assertIn("sweep --defaults`: each gets its default level and a row; tell the user in ONE text line, ask "
-                      "nothing. A level the user names wins.", old)
-        self.assertIn("'young one' [aa0054ee]", young)
-        self.assertRegex(young, r"ACTIVE at \d\d:\d\d")
-        self.assertIn("takes its default level at the time shown unless the user says otherwise: name them in your "
-                      "text, ask nothing.", young)
-        self.assertNotIn("AskUserQuestion (Manage", text)
-        off = self.hook_text(SESSION_GUIDE_NEW_SESSION_MINUTES="0")
+        off = self.hook_text(SESSION_GUIDE_NEW_SESSION_MINUTES="0")  # 0 = never default: the guide asks about both
         self.assertIn("AskUserQuestion (Manage / Watch / Leave active / Ignore)", off)
-        self.assertNotIn("sweep --defaults", off)
+        self.assertIn("old one", off)
+        self.assertNotIn("[aa0051]", open(self.ledger).read())
+        text = self.hook_text()
+        defaulted = [p for p in text.split("session-guide sweep: ") if "took their default level" in p]
+        self.assertEqual(len(defaulted), 1, text)
+        self.assertIn("- 'old one' [aa0051ee] -> ACTIVE", defaulted[0])
+        self.assertIn("Tell the user in ONE text line, ask nothing.", defaulted[0])
+        self.assertNotIn("young one", defaulted[0])
+        self.assertIn("'old one' [aa0051] | ACTIVE |", open(self.ledger).read())
+        with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg):
+            self.assertEqual(gt.marker_content("aa0051ee-0000-4000-8000-000000000000"), "active")
+        young = [p for p in text.split("session-guide sweep: ") if "session(s) active" in p]
+        self.assertEqual(len(young), 1)
+        self.assertIn("'young one' [aa0054ee]", young[0])
+        self.assertRegex(young[0], r"ACTIVE at \d\d:\d\d")
+        self.assertIn("takes its default level at the time shown unless the user says otherwise: name them in your "
+                      "text, ask nothing.", young[0])
+        self.assertNotIn("AskUserQuestion (Manage", text)
+        self.assertNotIn("old one", self.hook_text())  # it has its row now: no longer new
 
     def test_sleep_takes_its_hours_from_the_env_or_two(self):
         self.run_ok("waiting", self.BILLING, "Merge #142")

@@ -136,12 +136,12 @@ One color per kind of session, so the agents view reads at a glance:
 
 | Title | Session |
 |---|---|
-| `🟥🟥 Sessions Manager · release-guide (2 managed · 1 watched · 3 active · 1 new) 🟥🟥` | The active guide |
-| `🎟️🎟️ Sessions Manager (retired) 🎟️🎟️` | A retired guide |
-| `⬜⬜ design spike · Reading the diff` | WATCHED: the guide reads it but doesn't manage it |
-| `🟦🟦 notes cleanup · Tidying the index` | ACTIVE: running, neither managed nor watched |
-| `🟧🟧 (g) billing export lead · Waiting on CI` | MANAGED: guided, you don't need to go in |
-| `✅ search reindex lead · PR merged` | Closed by the guide |
+| `🟥🟥 Sessions Manager [8ac54e54] · release-guide (3 working · 1 need you · 2 managed · 1 watched · 3 active · 1 new) 🟥🟥` | The active guide |
+| `🎟️🎟️ Sessions Manager [8ac54e54] (retired) 🎟️🎟️` | A retired guide |
+| `⬜⬜ [5c1d22aa] design spike · Reading the diff` | WATCHED: the guide reads it but doesn't manage it |
+| `🟦🟦 [0e9b7f13] notes cleanup · Tidying the index` | ACTIVE: running, neither managed nor watched |
+| `🟧🟧 (g) [3fa9c1d0] billing export lead · Waiting on CI` | MANAGED: guided, you don't need to go in |
+| `✅ [9d2e4b61] search reindex lead · PR merged` | Closed by the guide |
 
 Unicode has no pale red square, so the retired guide's 🎟️ is the closest match, a dusty pink-red block. Its look
 varies by platform; override it with `SESSION_GUIDE_RETIRED_TITLE`.
@@ -151,12 +151,21 @@ varies by platform; override it with `SESSION_GUIDE_RETIRED_TITLE`.
 The guide keeps one title, so you can always find it in the agents view:
 
 ```
-🟥🟥 Sessions Manager · release-guide (2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥
+🟥🟥 Sessions Manager [8ac54e54] · release-guide (3 working · 1 need you · 2 to review · 2 managed · 1 watched · 3 active · 1 new · 15 idle 4d) 🟥🟥
 ```
 
 `release-guide` is the ledger's slug (its folder name), so two guides, say one per machine over Remote Control, read
-apart. managed, watched and active count the ledger's rows at those levels; an ACTIVE row counts only while its
-session still runs. new is the count of sessions active in the
+apart. working, need you and to review are the counts `claude agents` shows as Working, Needs input and Ready for
+review, read from `claude agents --json` (the job files when it can't run; they always give the worktree and the
+tasks in flight), so the two agree; "1 in background" adds a job the agents view calls Completed
+while its process still runs a shell or agent task. need you, to review and in background are left out at 0. managed,
+watched and active count the ledger's rows at those levels, working or not; an ACTIVE row counts only while its
+session still runs. If you set `SESSION_GUIDE_TITLE`, add `{working} working{needs_note}{review_note}{background_note}`
+to it, or your title keeps the old counts. `[8ac54e54]` is the session's 8-character id, the one claude-top's ID
+column and `claude attach` use. Every level title the plugin sets (managed, watched, active, closed, and the guide's
+and a retired guide's default titles) carries it right after the prefix and stream icon, so it survives the agents view's and
+claude-top's truncation; `unguided` and a session with no level get none. A custom `SESSION_GUIDE_TITLE` or
+`SESSION_GUIDE_RETIRED_TITLE` shows it only where you put `{id}`. new is the count of sessions active in the
 last 12 h that have no ledger row yet, counted live on every prompt. "15 idle 4d" appears when the audit (below) finds
 decided work with no worker: how many items, and the oldest one's age. At start the
 guide runs
@@ -165,7 +174,7 @@ every prompt, with fresh counts, so a rename (by hand or by another titling hook
 session is left alone: the hook prints nothing for it, and it prints nothing on any error too.
 
 When a new guide takes over, the old one is retired with `guide_title.py retire <id>`. Its title turns to
-`🎟️🎟️ Sessions Manager (retired) 🎟️🎟️` and never goes red again, and it ends with a `result:` line so its state shows
+`🎟️🎟️ Sessions Manager [8ac54e54] (retired) 🎟️🎟️` and never goes red again, and it ends with a `result:` line so its state shows
 done rather than waiting on you. From then on its hook tells it on every prompt that it is retired: forward any worker
 message to the new guide's socket, and do nothing else. `retire` refuses (exit 1) while reconcile lists a row that
 needs a guide; `--check` only runs that gate, and `--force` retires anyway and writes the rows into the ledger's
@@ -178,7 +187,7 @@ a guard prompt, the guide hands you `! claude stop <id>` instead.
 
 ### Guided and watched sessions
 
-Every MANAGED session's title starts with `🟧🟧 (g) `, for example `🟧🟧 (g) billing export lead · Waiting on CI`. Those are
+Every MANAGED session's title starts with `🟧🟧 (g) `, for example `🟧🟧 (g) [3fa9c1d0] billing export lead · Waiting on CI`. Those are
 the sessions you don't need to go into; a session without it may need you. `/session-guide join` and the guide run
 `guide_title.py guided <id>`, and the same hook puts the prefix in front of the session's own title. It never doubles
 up, it survives renames and focus updates, and it stays through DONE until the guide closes the session.
@@ -195,7 +204,7 @@ Every WATCHED session's title starts with `⬜⬜ `, from `guide_title.py watche
 - If you use [session-titles](https://github.com/jachai/session-titles), the guide also runs
   `session-titles off <its id>` so the two hooks don't take turns. Guided and watched sessions keep session-titles on: its hook's title
   overrides this one, so `guide_title.py` also puts the prefix into its stored origin, and both give the same title.
-- To use your own format, set `SESSION_GUIDE_TITLE`, for example `"guide {managed}/{watched}/{new}"`, in the `env`
+- To use your own format, set `SESSION_GUIDE_TITLE`, for example `"guide [{id}] {working} working · {managed}/{watched}/{new}"`, in the `env`
   block of `settings.json` (`{tracked}` is managed + watched, `{slug}` the ledger's slug, `{host}` this machine's
   short host name, `{held_note}` " · 🧠 4.1 GB held" while closed sessions still hold more than
   `SESSION_GUIDE_HELD_GB`, and `{held_gb}` the number alone). Running a guide on two machines? See [two guides on two machines](docs/other-machine-setup.md).
@@ -458,8 +467,8 @@ Set them in the `env` block of `settings.json`, so the hooks see them too.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `SESSION_GUIDE_TITLE` | `🟥🟥 Sessions Manager · {slug} (…) 🟥🟥` | The guide's title format (see Titles) |
-| `SESSION_GUIDE_RETIRED_TITLE` | `🎟️🎟️ Sessions Manager (retired) 🎟️🎟️` | A retired guide's title |
+| `SESSION_GUIDE_TITLE` | `🟥🟥 Sessions Manager [{id}] · {slug} (…) 🟥🟥` | The guide's title format (see Titles) |
+| `SESSION_GUIDE_RETIRED_TITLE` | `🎟️🎟️ Sessions Manager [{id}] (retired) 🎟️🎟️` | A retired guide's title |
 | `SESSION_GUIDE_GUIDED_PREFIX`, `_WATCHED_PREFIX`, `_ACTIVE_PREFIX`, `_DONE_PREFIX` | `🟧🟧 (g) `, `⬜⬜ `, `🟦🟦 `, `✅ ` | The title prefixes |
 | `SESSION_GUIDE_STREAM_ICONS` | on | `0` turns every stream icon off (titles, hook lines, `STATE.md`); `stream strip --all` takes the ones already shown off |
 | `SESSION_GUIDE_HELD_GB` | 1 | The title shows ` · 🧠 N GB held` (`{held_note}`) when closed sessions that a process still holds exceed this many GB |
