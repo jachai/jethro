@@ -2,32 +2,45 @@
 CLAUDE_CONFIG_DIR, and no network."""
 import json
 import os
+import subprocess
 import sys
 import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_guide_streams import Case, NEXT, SCRIPTS  # noqa: E402
+from test_guide_streams import Case, GUIDE, LEAD, NEXT, SCRIPT  # noqa: E402
+import guide_title as gt  # noqa: E402  (test_guide_streams put the scripts folder on the path)
 
-sys.path.insert(0, SCRIPTS)
-import guide_title as gt  # noqa: E402
+
+class FakeClaude(Case):
+    def launch_with(self, *args, **env):
+        """Run `launch <args>` with a fake claude that records its argv in <config>/argv.json; (result, argv)."""
+        fake = os.path.join(self.cfg, "fake_claude.py")
+        self.put(fake, "import json, os, sys\nprint('backgrounded \\u00b7 %s')\n"
+                       "json.dump(sys.argv[1:], open(os.path.join(os.environ['CLAUDE_CONFIG_DIR'], 'argv.json'), 'w'))\n"
+                       % NEXT[:8])
+        self.put(os.path.join(self.cfg, "jobs", NEXT[:8], "state.json"), json.dumps(dict(sessionId=NEXT, name="next")))
+        r = self.run_script("launch", *args, SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), **env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r, json.loads(self.get(os.path.join(self.cfg, "argv.json")))
 
 
 class GrantTest(Case):
     def grants(self):
         return json.loads(self.get(os.path.join(os.path.dirname(self.ledger), "grants.json")))["grants"]
 
-    def grant(self, *args):
-        return self.run_script("grant", *args)
+    def grant(self, *args, session=GUIDE):
+        return subprocess.run([sys.executable, SCRIPT, "grant"] + list(args), capture_output=True, encoding="utf-8",
+                              env=dict(os.environ, CLAUDE_CODE_SESSION_ID=session, PYTHONIOENCODING="utf-8"))
 
     def test_add_list_revoke(self):
         self.billing()
-        r = self.grant("add", "--stream", "billing", "--decision", "D2801", "--cmd", "  python3  ~/bin/x.py  --dry-run ")
+        r = self.grant("add", "--stream", "billing", "--decision", "D2801", "--cmd", "  python3 ~/bin/x.py  'a  b.png' ")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Decision 2801", r.stdout)
         [g] = self.grants()
         self.assertEqual((g["id"], g["stream"], g["decision"], g["cmd"]), ("g1", "billing", "2801",
-                                                                            "python3 ~/bin/x.py --dry-run"))
+                                                                            "python3 ~/bin/x.py  'a  b.png'"))
         self.assertAlmostEqual(g["expires_ts"] - g["at_ts"], 12 * 3600, delta=1)
         self.assertIn("g1  billing", self.grant("list").stdout)
         self.assertEqual(self.grant("revoke", "g1").returncode, 0)
@@ -44,10 +57,11 @@ class GrantTest(Case):
 
     def test_refusals_write_nothing(self):
         self.billing()
-        bad = [("--cmd", "git push origin x"), ("--cmd", "gh pr merge 5"), ("--cmd", "rm -rf /tmp/x"),
-               ("--cmd", "claude stop abc"), ("--cmd", "psql -c 'select 1'"), ("--cmd", "aws ecs run-task x"),
-               ("--cmd", "vi ~/.claude/settings.json"), ("--cmd", "make x", "--hours", "25"),
-               ("--cmd", "make x", "--hours", "0"), ("--cmd", "a\nb")]
+        bad = [("--cmd", "git push origin x"), ("--cmd", "git -C /r push origin x"), ("--cmd", "gh -R o/r pr merge 5"),
+               ("--cmd", "/usr/local/bin/gh pr merge 5"), ("--cmd", "rm -rf /tmp/x"), ("--cmd", "rm -v -R /tmp/x"),
+               ("--cmd", "claude stop abc"), ("--cmd", "psql -c 'select 1'"), ("--cmd", "aws --region x ecs run-task"),
+               ("--cmd", "vi ~/.claude/settings.json"), ("--cmd", "make x && make y"), ("--cmd", "echo $(id)"),
+               ("--cmd", "make x", "--hours", "25"), ("--cmd", "make x", "--hours", "0"), ("--cmd", "a\nb")]
         for extra in bad:
             r = self.grant("add", "--stream", "billing", "--decision", "7", *extra)
             self.assertNotEqual(r.returncode, 0, extra)
@@ -55,7 +69,27 @@ class GrantTest(Case):
         r = self.grant("add", "--stream", "nope", "--decision", "7", "--cmd", "make x")
         self.assertIn("no stream", r.stderr)
         self.assertNotEqual(self.grant("add", "--stream", "billing", "--cmd", "make x").returncode, 0)  # no decision
+        r = self.grant("add", "--stream", "billing", "--decision", "D", "--cmd", "make x")
+        self.assertIn("Decision number", r.stderr)
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.ledger), "grants.json")))
+
+    def test_only_the_guide_adds_but_anyone_revokes(self):
+        self.billing()
+        r = self.grant("add", "--stream", "billing", "--decision", "7", "--cmd", "make x", "--ledger", self.ledger,
+                       session=LEAD)
+        self.assertIn("only this ledger's live guide", r.stderr)
+        self.assertEqual(self.grant("add", "--stream", "billing", "--decision", "7", "--cmd", "make x").returncode, 0)
+        r = self.grant("revoke", "g1", "--ledger", self.ledger, session=LEAD)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_malformed_file_is_never_overwritten(self):
+        self.billing()
+        path = os.path.join(os.path.dirname(self.ledger), "grants.json")
+        self.put(path, "{not json")
+        r = self.grant("add", "--stream", "billing", "--decision", "7", "--cmd", "make x")
+        self.assertIn("can't be read", r.stderr)
+        self.assertEqual(self.get(path), "{not json")
+        self.assertEqual(self.grant("list").stdout.strip(), "no live grants")
 
     def test_an_expired_grant_is_not_listed(self):
         self.billing()
@@ -68,17 +102,9 @@ class GrantTest(Case):
         self.assertIn("expired", self.grant("list", "--all").stdout)
 
 
-class PromptFileTest(Case):
+class PromptFileTest(FakeClaude):
     def launch(self, prompt, **env):
-        fake = os.path.join(self.cfg, "fake_claude.py")
-        self.put(fake, "import json, os, sys\nprint('backgrounded \\u00b7 %s')\n"
-                       "json.dump(sys.argv[1:], open(os.path.join(os.environ['CLAUDE_CONFIG_DIR'], 'argv.json'), 'w'))\n"
-                       % NEXT[:8])
-        self.put(os.path.join(self.cfg, "jobs", NEXT[:8], "state.json"), json.dumps(dict(sessionId=NEXT, name="next")))
-        r = self.run_script("launch", "--stream", "billing", "--", prompt,
-                            SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake), **env)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        return r, json.loads(self.get(os.path.join(self.cfg, "argv.json")))
+        return self.launch_with("--stream", "billing", "--", prompt, **env)
 
     def test_a_long_prompt_goes_to_a_file(self):
         self.billing()
@@ -93,6 +119,19 @@ class PromptFileTest(Case):
         self.assertIn("lead (4)", argv[argv.index("--name") + 1])  # named from the brief, before the swap
         self.assertIn("written to", r.stdout)
 
+    def test_a_long_brief_starting_with_a_bullet_goes_to_a_file_too(self):
+        self.billing()
+        _, argv = self.launch("- step one\n" + "z" * 3000)
+        self.assertTrue(argv[-1].startswith("Your full brief is in "), argv[-1])
+
+    def test_two_launches_in_the_same_second_get_two_files(self):
+        self.billing()
+        paths = set()
+        for n in range(2):
+            _, argv = self.launch("You are 'lead (4)'. " + str(n) * 3000)
+            paths.add(argv[-1].split("Your full brief is in ")[1].split(" (")[0])
+        self.assertEqual(len(paths), 2)
+
     def test_a_short_prompt_stays_inline(self):
         self.billing()
         _, argv = self.launch("You are 'lead (4)', go")
@@ -104,14 +143,16 @@ class PromptFileTest(Case):
         self.assertEqual(argv[-1], "y" * 5000)
 
 
-class StaleMergeLintTest(Case):
+class StaleMergeLintTest(FakeClaude):
     def test_lines(self):
-        hits = ["merge only after Jonathan approves THAT PR in YOUR window",
+        hits = ["Merge a stage-5-branch PR only after Jonathan approves THAT PR in YOUR window",
                 "Merging into the stage branches is yours once CI is clean, but only after Jonathan has typed that "
                 "permission in YOUR window",
-                "MERGE READY; merge only after the user approves #6527 in the lead's own window"]
-        misses = ["merge when CI is green", "Jonathan approves in the guide's window, then merge",
-                  "merge it. Later, approve the deck in your window"]
+                "MERGE READY; merge into stage 5 only after the user approves #6527 in the lead's own window",
+                "A stage merge needs Jonathan's in-window approval."]
+        misses = ["merge into stage 5 when CI is green", "Jonathan approves in the guide's window, then merge to stage",
+                  "merge to stage. Later, approve the deck in your window",
+                  "Merge into main only after Jonathan approves it in your window."]
         for text in hits:
             self.assertTrue(gt.stale_merge_lines(text), text)
         for text in misses:
@@ -120,19 +161,15 @@ class StaleMergeLintTest(Case):
     def test_a_named_resume_file_is_read(self):
         resume = os.path.join(self.cfg, "w", "RESUME.md")
         self.put(resume, "# lead\n- Merge a stage PR only after Jonathan approves that PR in your own window.\n")
+        self.assertEqual(gt.stale_merge_lines("Read %s and resume." % os.path.join(self.cfg, "missing.md")), [])
         [(where, _)] = gt.stale_merge_lines("You are 'lead (5)'. Read %s and resume." % resume)
         self.assertEqual(where, resume)
 
     def test_launch_warns(self):
         self.billing()
-        fake = os.path.join(self.cfg, "fake_claude.py")
-        self.put(fake, "print('backgrounded \\u00b7 %s')\n" % NEXT[:8])
-        self.put(os.path.join(self.cfg, "jobs", NEXT[:8], "state.json"), json.dumps(dict(sessionId=NEXT, name="next")))
-        r = self.run_script("launch", "--stream", "billing", "--",
-                            "You are 'lead (5)'. Merge only after Jonathan approves it in your window.",
-                            SESSION_GUIDE_CLAUDE="%s %s" % (sys.executable, fake))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("merge waits for an approval in the worker's own window", r.stdout)
+        r, _ = self.launch_with("--stream", "billing", "--",
+                                "You are 'lead (5)'. Merge into stage 5 only after Jonathan approves it in your window.")
+        self.assertIn("stage-branch merge waits for an approval in the worker's own window", r.stdout)
 
 
 if __name__ == "__main__":

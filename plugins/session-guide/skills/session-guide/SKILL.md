@@ -389,8 +389,9 @@ Guide context: <N>k (hand off at 120k)
   Artifact, Workflow, SendFeedback and ReportFindings. Where the repo has a `.mcp.json`, add `--strict-mcp-config
   --mcp-config <repo>/.mcp.json` to the claude args. A launch by a session that is not the guide needs `--ledger
   <path>`. `launch` warns when the prompt names no `uds:` socket, the folder is not trusted, or the brief (or a `.md`
-  file it names) says a merge waits for the user's approval in the worker's own window: fix it before relying on the
-  worker. A prompt over 2 KB goes to `<ledger folder>/prompts/` and the worker gets a short "read and follow <file>". `launch` also reads the machine's memory first: under 15% free or swap over 90% it refuses (exit 1)
+  file it names) says a stage-branch merge waits for the user's approval in the worker's own window: fix it before
+  relying on the worker. A prompt over 2 KB goes to `<ledger folder>/prompts/` and the worker gets a short "read and
+  follow <file>". `launch` also reads the machine's memory first: under 15% free or swap over 90% it refuses (exit 1)
   and names the closed sessions to `claude stop`; under 30% free it warns and goes on. `--force` starts anyway; use it
   only after the user said so. Pick the model and effort from
   `references/model-choice.md` for the task it does first: money and business-rule fixes, release gates and design

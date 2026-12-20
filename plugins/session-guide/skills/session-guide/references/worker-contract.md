@@ -26,7 +26,8 @@ uds:<socket path>; send to that socket, never a title). Until your guide says ot
    folder of the ledger path above, your session id's first 8 characters; first line = the report's first line):
    the guide's reconcile reads it. A report that is only in your final message reaches nobody.
    Stops: if a cost or usage guard stops you, send the guide BLOCKED; an approval it relays from the user counts.
-   Near your context limit, finish the current commit, write a handoff with a paste-ready resume prompt, then start
+   Near your context limit, finish the current commit, write a handoff with a paste-ready resume prompt (the resume
+   file at most 5 KB: point to plans, logs and code by path and line range instead of copying them in), then start
    your successor yourself, from the folder your own session runs in (a trusted folder; a new worktree is not one, and
    a --bg session started inside it stops at the trust dialog, so the prompt gives the worktree as an absolute path, to
    be worked through absolute paths, `git -C` and subshells):

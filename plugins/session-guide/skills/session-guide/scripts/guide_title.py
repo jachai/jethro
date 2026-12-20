@@ -2720,11 +2720,12 @@ def launch_warnings(args, claude_args):
     found = []
     if args.successor_of and "uds:" not in claude_args[-1]:
         found.append("warning: the prompt names no uds: socket, so the successor won't know where to report")
-    if claude_args and not claude_args[-1].startswith("-"):
+    if claude_args and not is_flag(claude_args[-1]):
         for where, text in stale_merge_lines(claude_args[-1])[:3]:
-            found.append("warning: %s says a merge waits for an approval in the worker's own window (\"%s\"). If a "
-                         "FINAL decision lets leads merge it, fix that line (and the resume file it came from): "
-                         "it copies itself into every successor." % (where, " ".join(text.split())[:140]))
+            found.append("warning: %s says a stage-branch merge waits for an approval in the worker's own window "
+                         "(\"%s\"). If a FINAL decision lets leads merge stage branches, fix that line (and the resume "
+                         "file it came from): it copies itself into every successor." % (where,
+                                                                                         " ".join(text.split())[:140]))
     if folder_trusted(os.getcwd()) is False:
         found.append("warning: %s is not a trusted folder; a --bg session started here stops at the trust dialog. "
                      "Launch from the folder your own session runs in and give the worktree as an absolute path."
@@ -2745,7 +2746,7 @@ def prompt_to_file(claude_args, ledger):
         limit = int(os.environ.get("SESSION_GUIDE_PROMPT_FILE_BYTES", PROMPT_FILE_BYTES))
     except ValueError:
         limit = PROMPT_FILE_BYTES
-    if not claude_args or claude_args[-1].startswith("-") or not limit:
+    if not claude_args or is_flag(claude_args[-1]) or not limit:
         return claude_args
     prompt = claude_args[-1]
     size = len(prompt.encode("utf-8"))
@@ -2757,8 +2758,10 @@ def prompt_to_file(claude_args, ledger):
     name = found.group(1) if found else (flag_value(claude_args, "--name", "-n") or "worker")
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48] or "worker"
     os.makedirs(folder, exist_ok=True)
-    target = os.path.join(folder, "%s-%s.md" % (slug, time.strftime("%Y%m%d-%H%M%S")))
-    with open(target, "w") as f:
+    import tempfile  # a name no other launch can have, even two of the same worker in the same second
+    handle, target = tempfile.mkstemp(prefix="%s-%s-" % (slug, time.strftime("%Y%m%d-%H%M%S")), suffix=".md",
+                                      dir=folder)
+    with os.fdopen(handle, "w", encoding="utf-8") as f:
         f.write(prompt if prompt.endswith("\n") else prompt + "\n")
     short = ("You are '%s'. " % found.group(1) if found else "") + \
         "Your full brief is in %s (%.1f KB): read all of it with the Read tool first, then follow it exactly." % (
@@ -2768,17 +2771,37 @@ def prompt_to_file(claude_args, ledger):
     return claude_args[:-1] + [short]
 
 
-# A brief (or a file it names) that still says a merge waits for the user's approval in the worker's own window. When a
-# FINAL decision has since let leads merge (stage branches, say), that line is stale and copies itself into every
-# successor's resume file.
+def is_flag(arg):
+    """True for a claude option ("-c", "--model", "--name=x"), False for a prompt, even one that starts with a
+    Markdown bullet ("- step 1 ...")."""
+    return bool(re.match(r"-{1,2}[A-Za-z][\w-]*(=|$)", arg))
+
+
+# A brief (or a file it names) that still says a merge into a stage branch waits for the user's approval in the
+# worker's own window. When a FINAL decision has since let leads merge stage branches, that line is stale and copies
+# itself into every successor's resume file. Merges into the main branches are left alone.
+IN_WINDOW_STAGE = re.compile(r"stage[^.\n]{0,200}\bin-window\b|\bin-window\b[^.\n]{0,200}stage", re.I)
 IN_WINDOW_MERGE = re.compile(r"merg\w*[^.\n]{0,160}\b(approv\w*|permission|says? yes|typed?|ok)\b[^.\n]{0,80}\b(in|from)\s+(your|its|the "
                              r"(lead|worker)'?s?)\s+(own\s+)?window", re.I)
 
 
+def stage_merge_rules(text):
+    """The matched text of each sentence in `text` that makes a stage-branch merge wait for the user's approval in
+    the worker's own window."""
+    found = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+        if "stage" not in sentence.lower() or "merg" not in sentence.lower():
+            continue
+        hit = IN_WINDOW_MERGE.search(sentence) or IN_WINDOW_STAGE.search(sentence)
+        if hit:
+            found.append(hit.group(0))
+    return found
+
+
 def stale_merge_lines(prompt):
-    """(where, line) for each line in the prompt, and in the .md files it names by absolute path (at most 5, each
-    under 200 KB), that makes a merge wait for an approval in the worker's own window."""
-    found = [("prompt", m.group(0)) for m in IN_WINDOW_MERGE.finditer(prompt)]
+    """(where, matched text) for each sentence in the prompt, and in the .md files it names by absolute path (at most
+    5, each under 200 KB), that makes a stage-branch merge wait for an approval in the worker's own window."""
+    found = [("prompt", text) for text in stage_merge_rules(prompt)]
     for path in re.findall(r"(/[^\s'\"`]+\.md)\b", prompt)[:5]:
         try:
             if os.path.getsize(path) > 200 * 1024:
@@ -2787,7 +2810,7 @@ def stale_merge_lines(prompt):
                 text = f.read()
         except OSError:
             continue
-        found += [(path, m.group(0)) for m in IN_WINDOW_MERGE.finditer(text)]
+        found += [(path, hit) for hit in stage_merge_rules(text)]
     return found
 
 
