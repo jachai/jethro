@@ -26,7 +26,11 @@ function el() {
 async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
   const els = {}, handlers = {}, writes = [], clip = [], ls = {}, made = [];
   const document = {
-    getElementById: id => (els[id] ||= el()), createElement: () => { const e = el(); made.push(e); return e; }, activeElement: null, title: '',
+    getElementById: id => (els[id] ||= el()), createElement: () => {
+      const element = el();
+      made.push(element);
+      return element;
+    }, activeElement: null, title: '',
     addEventListener: (t, fn) => { (handlers[t] ||= []).push(fn); },
   };
   const store = {
@@ -255,5 +259,7 @@ test('context: a built page shows a Background block above the question for a ca
   const second = screenHTML(2);
   assert.equal(second.match(/class="ctx"/g).length, 1, 'only the part has context');
   assert.match(second, /data-part="1">\s*<div class="ctx">.*<p><b>Where it came from\.<\/b> From the Dec call\.<\/p><\/div><h2>Should the customer/s);
-  assert.doesNotMatch(second.split('data-part="1"')[0], /class="ctx"/);
+  const parentPart = second.split('data-part="1"')[0];
+  assert.match(parentPart, /<h2>Which crew gets a job/);
+  assert.doesNotMatch(parentPart, /class="ctx"/);
 });
