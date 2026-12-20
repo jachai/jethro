@@ -39,7 +39,7 @@ DEFAULT_HOURS = 12
 NEVER_WORDS = {"push", "kill", "pkill", "killall", "sudo", "chmod", "chown", "psql", "pg_dump", "pg_restore",
                "terraform", "curl", "wget", "http", "https", "ssh", "scp", "rsync", "drop", "delete", "truncate",
                "--force", "--force-with-lease", "--delete", "--mirror"}
-NEVER_PAIRS = {"gh": {"merge", "release", "api", "repo", "secret"}, "claude": {"rm", "stop"},
+NEVER_PAIRS = {"gh": {"merge", "close", "reopen", "release", "api", "repo", "secret"}, "claude": {"rm", "stop"},
                "aws": {"ecs", "iam", "rds", "ec2", "lambda", "cloudformation", "s3", "s3api", "secretsmanager"},
                "git": {"reset", "clean", "branch", "tag", "update-ref", "filter-branch", "merge", "rebase"}}
 NEVER_TEXT = re.compile(r"settings(\.local)?\.json|\.agent-guard|standing.approvals|grants\.json|[`$<>|;&]", re.I)

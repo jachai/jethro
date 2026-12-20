@@ -17,7 +17,7 @@ import os
 import sys
 import time
 
-__version__ = "0.1.33"
+__version__ = "0.1.34"
 
 
 def find(prefix):
