@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync } from 'node
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { load, check } from './lint.mjs';
+import { load, check, CONTEXT_LABELS } from './lint.mjs';
 
 export const VERSION = '0.3.0';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,7 +18,7 @@ export function build(dir) {
   if (le.length) return { errors: le, warnings: [] };
   const { errors, warnings } = check(page, cards);
   if (errors.length) return { errors, warnings };
-  const data = { page, cards };
+  const data = { page, cards, contextLabels: CONTEXT_LABELS };
   const json = JSON.stringify(data).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
   const app = readFileSync(join(ROOT, 'page', 'app.js'), 'utf8').replace('/*QW_DATA*/null', () => json);
   const title = page.title.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

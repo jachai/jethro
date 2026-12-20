@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { join } from 'node:path';
 import { build } from '../scripts/qw.mjs';
-import { load, check } from '../scripts/lint.mjs';
+import { load, check, CONTEXT_LABELS } from '../scripts/lint.mjs';
+import { readFileSync } from 'node:fs';
 const root = new URL('..', import.meta.url).pathname;
 const { app } = build(join(root, 'skills/build/examples/minimal'));
 
@@ -21,7 +22,7 @@ function el() {
 
 // db: {mode: 'null' | 'listenerError' | 'refuse' | 'ok'}; can: true|false|null
 // reduce: prefers-reduced-motion (true by default, so motion tests opt in); sound: the remembered 'qw-sound-v1' value
-async function run({ db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
+async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
   const els = {}, handlers = {}, writes = [], clip = [], ls = {};
   const document = {
     getElementById: id => (els[id] ||= el()), createElement: () => el(), activeElement: null, title: '',
@@ -44,7 +45,7 @@ async function run({ db = 'ok', can = null, stored = null, docs = [], reduce = t
     __QW_TEST__: T,
   };
   ctx.globalThis = ctx;
-  vm.runInNewContext(app, ctx);
+  vm.runInNewContext(appSrc, ctx);
   await new Promise(r => setTimeout(r, 20));
   return { els, T: T.api, writes, clip, handlers, document, ls,
     banner: () => !els.nosave.hidden, text: () => els.nosavetxt.innerHTML, toast: () => els.toast.textContent, save: () => els.savetxt.textContent,
@@ -229,4 +230,19 @@ test('summary: each ticket id is one unit, and a phone row stacks the question u
   assert.match(phone, /\.sum td:nth-child\(2\)\{grid-row:2;grid-column:1\/-1\}/);
   assert.match(phone, /\.sum td,[^{]*\{[^}]*min-width:0;max-width:none/);
   assert.doesNotMatch(phone, /\.sum [^{]*\{[^}]*min-width:[1-9]/, 'a fixed minimum width is what pushed the table off the screen');
+});
+
+test('context renders a Background block above the question for a card and for a part, only for the keys given', async () => {
+  const dir = join(root, 'skills/build/examples/minimal');
+  const { page, cards } = load(dir);
+  cards[0].context = { what: 'A <b>fee</b> rule.', status: 'Live today.' };
+  cards[1].parts[0].context = { source: 'From the Dec call.' };
+  const json = JSON.stringify({ page, cards, contextLabels: CONTEXT_LABELS }).replace(/</g, '\\u003c');
+  const appSrc = readFileSync(join(root, 'page/app.js'), 'utf8').replace('/*QW_DATA*/null', () => json);
+  const { T } = await run({ appSrc });
+  const card = T.blockHTML(cards[0], 0), part = T.blockHTML(cards[1].parts[0], 1), plain = T.blockHTML(cards[1], 0);
+  assert.match(card, /^<div class="part" data-part="0">\s*<div class="ctx"><span class="lbl">Background<\/span><p><b>What it is\.<\/b> A &lt;b&gt;fee&lt;\/b&gt; rule\.<\/p><p><b>Where it stands\.<\/b> Live today\.<\/p><\/div><h2>Should a late payment/);
+  assert.doesNotMatch(card, /Where it came from/);
+  assert.match(part, /<div class="ctx">.*<p><b>Where it came from\.<\/b> From the Dec call\.<\/p><\/div><h2>Should the customer/s);
+  assert.doesNotMatch(plain, /class="ctx"/);
 });

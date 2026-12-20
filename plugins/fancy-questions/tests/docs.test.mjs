@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { check, KINDS } from '../scripts/lint.mjs';
+import { load, check, KINDS } from '../scripts/lint.mjs';
 const root = new URL('..', import.meta.url).pathname;
 const ex = join(root, 'skills/build/examples/minimal');
 const page = JSON.parse(readFileSync(join(ex, 'page.json'), 'utf8'));
@@ -49,15 +49,19 @@ test('collect skill: zero answers after sharing asks for the Copy all my answers
   assert.match(s, /Never write pasted answers into\s+the artifact's db/);
 });
 
-import { load, check as lintCheck } from '../scripts/lint.mjs';
-test('context field: lints, renders above the question in both parts, rejects bad shapes', () => {
+test('context field lint: partial objects pass, every bad shape names its error', () => {
   const { page, cards } = load(join(root, 'skills/build/examples/minimal'));
-  const ctx = { what: 'A fee rule.', source: 'Raised in the Dec call.', status: 'Live today.' };
-  cards[0].context = ctx; cards[1].parts[0].context = { status: 'Only a status.' };
-  assert.deepEqual(lintCheck(page, cards).errors, []);
-  const html = build(join(root, 'skills/build/examples/minimal'));
-  assert.ok(html.app.includes('class="ctx"') && html.app.indexOf('class="ctx"') < html.app.indexOf('<h2>${esc(q.question)}'));
-  for (const bad of [{}, { what: 'x'.repeat(241) }, { why: 'x' }, 'text']) {
-    cards[0].context = bad; assert.ok(lintCheck(page, cards).errors.length, JSON.stringify(bad));
-  }
+  const errs = ctx => { cards[0].context = ctx; return check(page, cards).errors.join('\n'); };
+  assert.equal(errs({ what: 'A fee rule.', source: 'Raised in the Dec call.', status: 'Live today.' }), '');
+  assert.equal(errs({ status: 'Only a status.' }), '');
+  assert.match(errs({}), /at least one of what, source, status/);
+  assert.match(errs({ what: 'x'.repeat(241) }), /context\.what is 241 chars \(max 240\)/);
+  assert.match(errs({ what: 'ok', why: 'x' }), /context\.why is not a field/);
+  assert.match(errs({ what: 'ok', source: null }), /context\.source is required/);
+  assert.match(errs({ what: 'ok', source: '' }), /context\.source is required/);
+  assert.match(errs({ what: 5 }), /context\.what must be a string/);
+  assert.match(errs(null), /context must be an object/);
+  assert.match(errs('text'), /context must be an object/);
+  cards[0].parts = undefined; delete cards[0].context; cards[1].parts[0].context = { what: 'x'.repeat(241) };
+  assert.match(check(page, cards).errors.join('\n'), /parts\[0\]: context\.what is 241/);
 });

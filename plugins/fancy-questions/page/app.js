@@ -184,7 +184,9 @@ function picksHTML(q,o,i,a,p){
 function blockHTML(q,p){
   const a=answers[q.id]||{};
   const facts=(q.facts||[]).filter(f=>!f.verified);
-  const cx=q.context, ctx=cx?`<div class="ctx"><span class="lbl">Background</span>${[['what','What it is'],['source','Where it came from'],['status','Where it stands']].filter(([k])=>cx[k]).map(([k,l])=>`<p><b>${l}.</b> ${esc(cx[k])}</p>`).join('')}</div>`:'';
+  const ctxLines=Object.entries(DATA.contextLabels).filter(([k])=>q.context&&q.context[k]!==undefined)
+    .map(([k,label])=>`<p><b>${label}.</b> ${esc(q.context[k])}</p>`).join('');
+  const ctx=ctxLines?`<div class="ctx"><span class="lbl">Background</span>${ctxLines}</div>`:'';
   return `<div class="part" data-part="${p}">
   ${ctx}<h2>${esc(q.question)}</h2>
   <p class="recline"><b>We recommend:</b> ${esc(q.recommend)}</p>
@@ -484,6 +486,6 @@ async function boot(){
     }, err=>{ clearTimeout(timer); console.warn('db listener', err); fail('listener',1); });
   }catch(e){ console.warn('boot', e); fail('nodb',1); }
 }
-if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={answersText, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers})};
+if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={answersText, blockHTML, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers})};
 boot();
 })();

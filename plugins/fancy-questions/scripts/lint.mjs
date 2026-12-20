@@ -10,7 +10,8 @@ const VTONES = ['yes', 'no', 'discuss', 'muted', 'accent', ''];
 const PLAN_CODE = /\b(D-?\d{2,4}|Decision\s+\d+|wave\s+[A-Z]\b)/;
 const ID = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
 const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200, 'context.what': 240, 'context.source': 240, 'context.status': 240 };
-export const CONTEXT_FIELDS = ['what', 'source', 'status'];
+// The one definition of the context fields: lint checks these keys, the page shows these labels (qw.mjs injects them).
+export const CONTEXT_LABELS = { what: 'What it is', source: 'Where it came from', status: 'Where it stands' };
 
 export function load(dir) {
   const errors = [];
@@ -78,12 +79,15 @@ export function check(page, cards) {
     str(q.question, where, 'question');
     str(q.recommend, where, 'recommend');
     for (const f of ['today', 'after']) if (q[f] != null) { if (typeof q[f] === 'string') q[f] = { text: q[f] }; str(q[f].text, where, `${f}.text`); str(q[f].label, where, `${f}.label`, false); }
-    if (q.context != null) {
-      if (!q.context || typeof q.context !== 'object' || Array.isArray(q.context)) E(where, 'context must be an object with what, source and/or status');
+    if (q.context !== undefined) {
+      const keys = q.context && typeof q.context === 'object' && !Array.isArray(q.context) ? Object.keys(q.context) : null;
+      if (!keys) E(where, 'context must be an object with what, source and/or status');
       else {
-        for (const k of Object.keys(q.context)) if (!CONTEXT_FIELDS.includes(k)) E(where, `context.${k} is not a field (use ${CONTEXT_FIELDS.join(', ')})`);
-        if (!CONTEXT_FIELDS.some(k => q.context[k])) E(where, 'context needs at least one of what, source, status');
-        CONTEXT_FIELDS.forEach(k => str(q.context[k], where, `context.${k}`, false));
+        if (!keys.length) E(where, 'context needs at least one of what, source, status');
+        for (const k of keys) {
+          if (!(k in CONTEXT_LABELS)) E(where, `context.${k} is not a field (use ${Object.keys(CONTEXT_LABELS).join(', ')})`);
+          else str(q.context[k], where, `context.${k}`);
+        }
       }
     }
     str(q.example, where, 'example', false);
