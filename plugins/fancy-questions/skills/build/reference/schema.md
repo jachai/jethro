@@ -32,7 +32,7 @@ merged in file-name order.
 | `short` | required | ≤ 60 chars; the list entry and summary row. |
 | `question` | required | ≤ 240 chars, the reader's words. |
 | `recommend` | required | ≤ 240 chars; shown as "We recommend: …". |
-| `context` | | Background shown above the question: `{what, source, status}`, each a string ≤ 240 chars, at least one. `what` = what it is, `source` = where it came from, `status` = where it stands now (live, built, waiting). Every key you give must be a non-empty string; plain words, no plan codes. Numbers come from `facts.md` like any other text. Also allowed on a part. |
+| `context` | | Background shown above the question: `{what, source, status}`, each a string ≤ 240 chars, at least one. `what` = what it is, `source` = where it came from, `status` = where it stands now (live, built, waiting). Each field you give must have a non-empty string value; plain words, no plan codes. Numbers come from `facts.md` like any other text. Also allowed on a part. |
 | `today`, `after` | | `{label?, text}` or a plain string. Labels default to "Today" / "After". |
 | `example` | | Worked example. If it has `$` + digit or any 2+ digit number, `facts` must not be empty. |
 | `facts` | | `[{text, verified: true\|false}]`. Unverified ones render as an amber "not checked" line. |

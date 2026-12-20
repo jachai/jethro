@@ -85,7 +85,7 @@ export function check(page, cards) {
       else {
         if (!keys.length) E(where, 'context needs at least one of what, source, status');
         for (const k of keys) {
-          if (!(k in CONTEXT_LABELS)) E(where, `context.${k} is not a field (use ${Object.keys(CONTEXT_LABELS).join(', ')})`);
+          if (!Object.hasOwn(CONTEXT_LABELS, k)) E(where, `context.${k} is not a field (use ${Object.keys(CONTEXT_LABELS).join(', ')})`);
           else str(q.context[k], where, `context.${k}`);
         }
       }

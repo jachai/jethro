@@ -184,11 +184,11 @@ function picksHTML(q,o,i,a,p){
 function blockHTML(q,p){
   const a=answers[q.id]||{};
   const facts=(q.facts||[]).filter(f=>!f.verified);
-  const ctxLines=Object.entries(DATA.contextLabels).filter(([k])=>q.context&&q.context[k]!==undefined)
-    .map(([k,label])=>`<p><b>${label}.</b> ${esc(q.context[k])}</p>`).join('');
-  const ctx=ctxLines?`<div class="ctx"><span class="lbl">Background</span>${ctxLines}</div>`:'';
+  const contextLines=Object.entries(DATA.contextLabels).filter(([field])=>q.context&&q.context[field]!==undefined)
+    .map(([field,label])=>`<p><b>${label}.</b> ${esc(q.context[field])}</p>`).join('');
+  const contextHTML=contextLines?`<div class="ctx"><span class="lbl">Background</span>${contextLines}</div>`:'';
   return `<div class="part" data-part="${p}">
-  ${ctx}<h2>${esc(q.question)}</h2>
+  ${contextHTML}<h2>${esc(q.question)}</h2>
   <p class="recline"><b>We recommend:</b> ${esc(q.recommend)}</p>
   ${q.today?`<p class="today"><span class="lbl">${esc(q.today.label||'Today')}</span>${esc(q.today.text)}</p>`:''}
   ${q.after?`<p class="today"><span class="lbl">${esc(q.after.label||'After')}</span>${esc(q.after.text)}</p>`:''}

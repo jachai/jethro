@@ -57,11 +57,12 @@ test('context field lint: partial objects pass, every bad shape names its error'
   assert.match(errs({}), /at least one of what, source, status/);
   assert.match(errs({ what: 'x'.repeat(241) }), /context\.what is 241 chars \(max 240\)/);
   assert.match(errs({ what: 'ok', why: 'x' }), /context\.why is not a field/);
+  assert.match(errs({ what: 'ok', constructor: 'x' }), /context\.constructor is not a field/);
   assert.match(errs({ what: 'ok', source: null }), /context\.source is required/);
   assert.match(errs({ what: 'ok', source: '' }), /context\.source is required/);
   assert.match(errs({ what: 5 }), /context\.what must be a string/);
   assert.match(errs(null), /context must be an object/);
   assert.match(errs('text'), /context must be an object/);
-  cards[0].parts = undefined; delete cards[0].context; cards[1].parts[0].context = { what: 'x'.repeat(241) };
+  delete cards[0].context; cards[1].parts[0].context = { what: 'x'.repeat(241) };
   assert.match(check(page, cards).errors.join('\n'), /parts\[0\]: context\.what is 241/);
 });

@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { build } from '../scripts/qw.mjs';
-import { load, check, CONTEXT_LABELS } from '../scripts/lint.mjs';
-import { readFileSync } from 'node:fs';
+import { load, check } from '../scripts/lint.mjs';
 const root = new URL('..', import.meta.url).pathname;
 const { app } = build(join(root, 'skills/build/examples/minimal'));
 
@@ -232,15 +233,17 @@ test('summary: each ticket id is one unit, and a phone row stacks the question u
   assert.doesNotMatch(phone, /\.sum [^{]*\{[^}]*min-width:[1-9]/, 'a fixed minimum width is what pushed the table off the screen');
 });
 
-test('context renders a Background block above the question for a card and for a part, only for the keys given', async () => {
-  const dir = join(root, 'skills/build/examples/minimal');
-  const { page, cards } = load(dir);
-  cards[0].context = { what: 'A <b>fee</b> rule.', status: 'Live today.' };
-  cards[1].parts[0].context = { source: 'From the Dec call.' };
-  const json = JSON.stringify({ page, cards, contextLabels: CONTEXT_LABELS }).replace(/</g, '\\u003c');
-  const appSrc = readFileSync(join(root, 'page/app.js'), 'utf8').replace('/*QW_DATA*/null', () => json);
-  const { T } = await run({ appSrc });
-  const card = T.blockHTML(cards[0], 0), part = T.blockHTML(cards[1].parts[0], 1), plain = T.blockHTML(cards[1], 0);
+test('context: a built page shows a Background block above the question for a card and a part, only for the keys given', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'qw-context-'));
+  cpSync(join(root, 'skills/build/examples/minimal'), dir, { recursive: true });
+  const edit = (file, fn) => { const f = join(dir, 'cards', file); const cs = JSON.parse(readFileSync(f, 'utf8')); fn(cs); writeFileSync(f, JSON.stringify(cs)); };
+  edit('01-money.json', cs => { cs[0].context = { what: 'A <b>fee</b> rule.', status: 'Live today.' }; });
+  edit('02-ops.json', cs => { cs[0].parts[0].context = { source: 'From the Dec call.' }; });
+  const built = build(dir);
+  assert.deepEqual(built.errors, []);
+  const { T } = await run({ appSrc: built.app });
+  const [first, second] = built.data.cards;
+  const card = T.blockHTML(first, 0), part = T.blockHTML(second.parts[0], 1), plain = T.blockHTML(second, 0);
   assert.match(card, /^<div class="part" data-part="0">\s*<div class="ctx"><span class="lbl">Background<\/span><p><b>What it is\.<\/b> A &lt;b&gt;fee&lt;\/b&gt; rule\.<\/p><p><b>Where it stands\.<\/b> Live today\.<\/p><\/div><h2>Should a late payment/);
   assert.doesNotMatch(card, /Where it came from/);
   assert.match(part, /<div class="ctx">.*<p><b>Where it came from\.<\/b> From the Dec call\.<\/p><\/div><h2>Should the customer/s);
