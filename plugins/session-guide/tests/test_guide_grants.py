@@ -57,7 +57,7 @@ class GrantTest(Case):
 
     def test_refusals_write_nothing(self):
         self.billing()
-        bad = [("--cmd", "git push origin x"), ("--cmd", "git -C /r push origin x"), ("--cmd", "gh -R o/r pr merge 5"),
+        bad = [("--cmd", "git push origin x"), ("--cmd", "git -C /r push origin x"), ("--cmd", "gh -R o/r pr merge 5"), ("--cmd", "gh pr close 5 -R o/r"), ("--cmd", "gh pr reopen 5"),
                ("--cmd", "/usr/local/bin/gh pr merge 5"), ("--cmd", "rm -rf /tmp/x"), ("--cmd", "rm -v -R /tmp/x"),
                ("--cmd", "claude stop abc"), ("--cmd", "psql -c 'select 1'"), ("--cmd", "/opt/homebrew/bin/psql -c 'select 1'"),
                ("--cmd", "/usr/bin/curl -X POST x"),

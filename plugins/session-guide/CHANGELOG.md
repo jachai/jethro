@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-20
+
+### Fixed
+- **Standing grants never cover `gh pr close` or `gh pr reopen`.** `grant add` refused merges but not closing or
+  reopening a PR, which the user decides too (Decision 2778). The user's standing-approvals hook keeps the same list.
+
 ## [0.1.33] - 2026-12-20
 
 ### Added
