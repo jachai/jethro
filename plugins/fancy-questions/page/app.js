@@ -184,8 +184,11 @@ function picksHTML(q,o,i,a,p){
 function blockHTML(q,p){
   const a=answers[q.id]||{};
   const facts=(q.facts||[]).filter(f=>!f.verified);
+  const contextLines=Object.entries(DATA.contextLabels).filter(([field])=>q.context&&q.context[field]!==undefined)
+    .map(([field,label])=>`<p><b>${label}.</b> ${esc(q.context[field])}</p>`).join('');
+  const contextHTML=contextLines?`<div class="ctx"><span class="lbl">Background</span>${contextLines}</div>`:'';
   return `<div class="part" data-part="${p}">
-  <h2>${esc(q.question)}</h2>
+  ${contextHTML}<h2>${esc(q.question)}</h2>
   <p class="recline"><b>We recommend:</b> ${esc(q.recommend)}</p>
   ${q.today?`<p class="today"><span class="lbl">${esc(q.today.label||'Today')}</span>${esc(q.today.text)}</p>`:''}
   ${q.after?`<p class="today"><span class="lbl">${esc(q.after.label||'After')}</span>${esc(q.after.text)}</p>`:''}
@@ -483,6 +486,6 @@ async function boot(){
     }, err=>{ clearTimeout(timer); console.warn('db listener', err); fail('listener',1); });
   }catch(e){ console.warn('boot', e); fail('nodb',1); }
 }
-if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={answersText, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers})};
+if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={answersText, blockHTML, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers})};
 boot();
 })();

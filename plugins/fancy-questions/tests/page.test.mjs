@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { build } from '../scripts/qw.mjs';
 import { load, check } from '../scripts/lint.mjs';
 const root = new URL('..', import.meta.url).pathname;
@@ -21,10 +23,14 @@ function el() {
 
 // db: {mode: 'null' | 'listenerError' | 'refuse' | 'ok'}; can: true|false|null
 // reduce: prefers-reduced-motion (true by default, so motion tests opt in); sound: the remembered 'qw-sound-v1' value
-async function run({ db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
-  const els = {}, handlers = {}, writes = [], clip = [], ls = {};
+async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
+  const els = {}, handlers = {}, writes = [], clip = [], ls = {}, made = [];
   const document = {
-    getElementById: id => (els[id] ||= el()), createElement: () => el(), activeElement: null, title: '',
+    getElementById: id => (els[id] ||= el()), createElement: () => {
+      const element = el();
+      made.push(element);
+      return element;
+    }, activeElement: null, title: '',
     addEventListener: (t, fn) => { (handlers[t] ||= []).push(fn); },
   };
   const store = {
@@ -44,9 +50,9 @@ async function run({ db = 'ok', can = null, stored = null, docs = [], reduce = t
     __QW_TEST__: T,
   };
   ctx.globalThis = ctx;
-  vm.runInNewContext(app, ctx);
+  vm.runInNewContext(appSrc, ctx);
   await new Promise(r => setTimeout(r, 20));
-  return { els, T: T.api, writes, clip, handlers, document, ls,
+  return { els, made, T: T.api, writes, clip, handlers, document, ls,
     banner: () => !els.nosave.hidden, text: () => els.nosavetxt.innerHTML, toast: () => els.toast.textContent, save: () => els.savetxt.textContent,
     click: async () => { handlers.click.forEach(h => h({ target: { closest: () => ({}) }, preventDefault() {} })); await new Promise(r => setTimeout(r, 5)); } };
 }
@@ -229,4 +235,31 @@ test('summary: each ticket id is one unit, and a phone row stacks the question u
   assert.match(phone, /\.sum td:nth-child\(2\)\{grid-row:2;grid-column:1\/-1\}/);
   assert.match(phone, /\.sum td,[^{]*\{[^}]*min-width:0;max-width:none/);
   assert.doesNotMatch(phone, /\.sum [^{]*\{[^}]*min-width:[1-9]/, 'a fixed minimum width is what pushed the table off the screen');
+});
+
+test('context: a built page shows a Background block above the question for a card and a part, only for the keys given', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'qw-context-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(join(root, 'skills/build/examples/minimal'), dir, { recursive: true });
+  const addContext = (file, addTo) => {
+    const cardPath = join(dir, 'cards', file);
+    const cards = JSON.parse(readFileSync(cardPath, 'utf8'));
+    addTo(cards[0]);
+    writeFileSync(cardPath, JSON.stringify(cards));
+  };
+  addContext('01-money.json', card => { card.context = { what: 'A <b>fee</b> rule.', status: 'Live today.' }; });
+  addContext('02-ops.json', card => { card.parts[0].context = { source: 'From the Dec call.' }; });
+  const built = build(dir);
+  assert.deepEqual(built.errors, []);
+  const p = await run({ appSrc: built.app });
+  const screenHTML = card => { p.T.go(card); return p.made.map(e => e.innerHTML).filter(h => h.includes('data-part')).pop(); };
+  const first = screenHTML(1);
+  assert.match(first, /<div class="ctx"><span class="lbl">Background<\/span><p><b>What it is\.<\/b> A &lt;b&gt;fee&lt;\/b&gt; rule\.<\/p><p><b>Where it stands\.<\/b> Live today\.<\/p><\/div><h2>Should a late payment/);
+  assert.doesNotMatch(first, /Where it came from/);
+  const second = screenHTML(2);
+  assert.equal(second.match(/class="ctx"/g).length, 1, 'only the part has context');
+  assert.match(second, /data-part="1">\s*<div class="ctx">.*<p><b>Where it came from\.<\/b> From the Dec call\.<\/p><\/div><h2>Should the customer/s);
+  const parentPart = second.split('data-part="1"')[0];
+  assert.match(parentPart, /<h2>Which crew gets a job/);
+  assert.doesNotMatch(parentPart, /class="ctx"/);
 });

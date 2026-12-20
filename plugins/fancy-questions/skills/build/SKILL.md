@@ -34,7 +34,9 @@ Data dir: `walkthrough/<slug>/` in the current project unless the user names one
    - `page.json`: slug (keys the saved answers; new slug per round), title, audience, eyebrow, lead, sections,
      lastRound, stats.
    - `cards/NN-<section>.json`: about 5 cards per file, files sorted in the order cards should appear.
-   - Each card: the question in the reader's words (no plan codes, no internal jargon), the recommendation
+   - Each card: a `context` background when the reader may not know the topic (`what` it is, `source` where it
+     came from, `status` where it stands; one plain sentence each, shown above the question), the question in the
+     reader's words (no plan codes, no internal jargon), the recommendation
      first, today vs after, one worked example with real numbers from facts.md, a visual, 2-5 options with the
      recommended one first, and `{"tone":"discuss"}` as the last option.
    - Card count: 1-15 is one page; 16-40 needs sections and `urgent` on the ones that block work; over 40
