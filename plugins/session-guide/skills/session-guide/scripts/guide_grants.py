@@ -40,8 +40,8 @@ NEVER_WORDS = {"push", "kill", "pkill", "killall", "sudo", "chmod", "chown", "ps
                "terraform", "curl", "wget", "http", "https", "ssh", "scp", "rsync", "drop", "delete", "truncate",
                "--force", "--force-with-lease", "--delete", "--mirror"}
 NEVER_PAIRS = {"gh": {"merge", "release", "api", "repo", "secret"}, "claude": {"rm", "stop"},
-               "aws": {"ecs", "iam", "rds", "ec2", "lambda", "cloudformation", "s3api", "secretsmanager"},
-               "git": {"reset", "clean", "branch", "tag", "update-ref", "filter-branch"}}
+               "aws": {"ecs", "iam", "rds", "ec2", "lambda", "cloudformation", "s3", "s3api", "secretsmanager"},
+               "git": {"reset", "clean", "branch", "tag", "update-ref", "filter-branch", "merge", "rebase"}}
 NEVER_TEXT = re.compile(r"settings(\.local)?\.json|\.agent-guard|standing.approvals|grants\.json|[`$<>|;&]", re.I)
 
 
@@ -92,6 +92,8 @@ def refusal(cmd):
         words = shlex.split(text)
     except ValueError:
         return "it can't be split into words"
+    if "/" in words[0] and not words[0].startswith(("/", "~/")):
+        return "its program %r is a relative path (it could be other code in another worktree)" % words[0]
     names = [os.path.basename(w).lower() for w in words]
     lowered = [w.lower() for w in words]
     hit = next((w for w in lowered + names if w in NEVER_WORDS), "")  # names: /usr/bin/psql is psql
@@ -184,7 +186,11 @@ def cmd_grant(args):
                                                                                                     error))
             (add if args.action == "add" else revoke)(args, ledger, grants, now)
         return 0
-    shown = [g for g in read(ledger) if args.all or live(g, now)]
+    try:
+        grants = load(ledger)
+    except (OSError, ValueError) as error:
+        raise SystemExit("%s can't be read (%s): no grant in it is honoured until it is fixed" % (path(ledger), error))
+    shown = [g for g in grants if args.all or live(g, now)]
     for g in shown:
         print(line(g, now))
     if not shown:

@@ -2746,7 +2746,8 @@ def prompt_to_file(claude_args, ledger):
         limit = int(os.environ.get("SESSION_GUIDE_PROMPT_FILE_BYTES", PROMPT_FILE_BYTES))
     except ValueError:
         limit = PROMPT_FILE_BYTES
-    if not claude_args or is_flag(claude_args[-1]) or not limit:
+    if not claude_args or is_flag(claude_args[-1]) or not limit or (
+            len(claude_args) > 1 and claude_args[-2] in VALUE_FLAGS):  # the last word is an option's value, no brief
         return claude_args
     prompt = claude_args[-1]
     size = len(prompt.encode("utf-8"))
@@ -2767,8 +2768,14 @@ def prompt_to_file(claude_args, ledger):
         "Your full brief is in %s (%.1f KB): read all of it with the Read tool first, then follow it exactly." % (
             target, size / 1024.0)
     print("prompt is %.1f KB: written to %s; the worker gets a %d-byte prompt that points to it" % (
-        size / 1024.0, target, len(short)))
+        size / 1024.0, target, len(short.encode("utf-8"))))
     return claude_args[:-1] + [short]
+
+
+# claude options that take a value as the next word: a launch with no brief can end in one of them.
+VALUE_FLAGS = {"--append-system-prompt", "--system-prompt", "--model", "--effort", "--name", "-n", "--mcp-config",
+               "--settings", "--resume", "-r", "--permission-mode", "--add-dir", "--allowedTools",
+               "--disallowedTools", "--agents", "--fallback-model", "--session-id"}
 
 
 def is_flag(arg):
@@ -2781,11 +2788,14 @@ def is_flag(arg):
 # worker's own window. When a FINAL decision has since let leads merge stage branches, that line is stale and copies
 # itself into every successor's resume file. Merges into the main branches are left alone.
 # Not such a rule: one that lifts the approval ("without", "no longer"), or a merge into a main branch.
-STAGE_RULE_EXEMPT = re.compile(r"\b(without|no longer|not needed|needn't|doesn't need|don't need)\b|"
+STAGE_RULE_EXEMPT = re.compile(r"\bwithout\s+(an?\s+)?in-window\b|\b(no longer|not needed|needn't|doesn't need|don't "
+                               r"need)\b|"
                                r"\binto\s+(main|master|develop|release\S*)\b", re.I)
 IN_WINDOW_STAGE = re.compile(r"stage[^.\n]{0,200}\bin-window\b|\bin-window\b[^.\n]{0,200}stage", re.I)
 IN_WINDOW_MERGE = re.compile(r"merg\w*[^.\n]{0,160}\b(approv\w*|permission|says? yes|typed?|ok)\b[^.\n]{0,80}\b(in|from)\s+(your|its|the "
                              r"(lead|worker)'?s?)\s+(own\s+)?window", re.I)
+IN_WINDOW_FIRST = re.compile(r"\b(approv\w*|permission)\b[^.\n]{0,80}\b(in|from)\s+(your|its|the (lead|worker)'?s?)\s+"
+                             r"(own\s+)?window[^.\n]{0,80}\bmerg", re.I)
 
 
 def stage_merge_rules(text):
@@ -2798,7 +2808,7 @@ def stage_merge_rules(text):
         low = sentence.lower()
         if "stage" not in low or "merg" not in low or STAGE_RULE_EXEMPT.search(sentence):
             continue
-        hit = IN_WINDOW_MERGE.search(sentence) or IN_WINDOW_STAGE.search(sentence)
+        hit = IN_WINDOW_MERGE.search(sentence) or IN_WINDOW_FIRST.search(sentence) or IN_WINDOW_STAGE.search(sentence)
         if hit:
             found.append(hit.group(0))
     return found
@@ -2810,7 +2820,7 @@ def stale_merge_lines(prompt):
     found = [("prompt", text) for text in stage_merge_rules(prompt)]
     for path in re.findall(r"(/[^\s'\"`]+\.md)\b", prompt)[:5]:
         try:
-            if os.path.getsize(path) > 200 * 1024:
+            if not os.path.isfile(path) or os.path.getsize(path) > 200 * 1024:
                 continue
             with open(path, errors="replace") as f:
                 text = f.read()

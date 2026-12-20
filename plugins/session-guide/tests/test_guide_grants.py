@@ -60,7 +60,9 @@ class GrantTest(Case):
         bad = [("--cmd", "git push origin x"), ("--cmd", "git -C /r push origin x"), ("--cmd", "gh -R o/r pr merge 5"),
                ("--cmd", "/usr/local/bin/gh pr merge 5"), ("--cmd", "rm -rf /tmp/x"), ("--cmd", "rm -v -R /tmp/x"),
                ("--cmd", "claude stop abc"), ("--cmd", "psql -c 'select 1'"), ("--cmd", "/opt/homebrew/bin/psql -c 'select 1'"),
-               ("--cmd", "/usr/bin/curl -X POST x"), ("--cmd", "aws --region x ecs run-task"),
+               ("--cmd", "/usr/bin/curl -X POST x"),
+               ("--cmd", "aws s3 cp a.png s3://b/k"), ("--cmd", "git merge feat"), ("--cmd", "./run.sh"),
+               ("--cmd", "aws --region x ecs run-task"),
                ("--cmd", "vi ~/.claude/settings.json"), ("--cmd", "make x && make y"), ("--cmd", "echo $(id)"),
                ("--cmd", "make x", "--hours", "25"), ("--cmd", "make x", "--hours", "0"), ("--cmd", "a\nb")]
         for extra in bad:
@@ -90,10 +92,10 @@ class GrantTest(Case):
         r = self.grant("add", "--stream", "billing", "--decision", "7", "--cmd", "make x")
         self.assertIn("can't be read", r.stderr)
         self.assertEqual(self.get(path), "{not json")
-        self.assertEqual(self.grant("list").stdout.strip(), "no live grants")
         self.put(path, json.dumps({"grants": [{"id": "g1", "stream": "billing", "cmd": "make x", "expires_ts": "soon"}]}))
         r = self.grant("revoke", "g1")
         self.assertIn("can't be read", r.stderr)
+        self.assertIn("can't be read", self.grant("list").stderr)
 
     def test_an_expired_grant_is_not_listed(self):
         self.billing()
@@ -137,6 +139,10 @@ class PromptFileTest(FakeClaude):
         self.assertNotEqual(paths[0], paths[1])
         self.assertEqual([self.get(p) for p in paths], [b + "\n" for b in briefs])
 
+    def test_a_long_option_value_with_no_brief_is_left_alone(self):
+        args = ["--resume", "abc", "--append-system-prompt", "x" * 3000]
+        self.assertEqual(gt.prompt_to_file(list(args), self.ledger), args)
+
     def test_a_short_prompt_stays_inline(self):
         self.billing()
         _, argv = self.launch("You are 'lead (4)', go")
@@ -155,7 +161,9 @@ class StaleMergeLintTest(FakeClaude):
                 "permission in YOUR window",
                 "MERGE READY; merge into stage 5 only after the user approves #6527 in the lead's own window",
                 "A stage merge needs Jonathan's in-window approval.",
-                "A stage merge needs approval\nin your window."]
+                "A stage merge needs approval\nin your window.",
+                "Do not merge into stage 5 without approval in your own window.",
+                "Only after approval in your own window may you merge into stage 5."]
         misses = ["merge into stage 5 when CI is green", "Jonathan approves in the guide's window, then merge to stage",
                   "merge to stage. Later, approve the deck in your window",
                   "Merge into main only after Jonathan approves it in your window.",
