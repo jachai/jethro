@@ -290,6 +290,11 @@ guide was busy without one). So:
 5. **Shapes:**
    - Approval you can relay (a cost-guard `guard ok`, a go-ahead): Approve / Not now. On Approve, relay it and log it
      as a decision. It unblocks only what the user approved (§3).
+   - Approval of one exact command a stream will run again (its successors too): ask for a **standing grant**, naming
+     the command, the stream and how long (12 h unless the user says, 24 h at most). On Approve, log the Decision,
+     then `guide_title.py grant add --stream <key> --decision N --cmd '<exact command>' [--hours H]`, and list live
+     grants (`grant list`) in the status. `grant revoke <id>` when the user takes it back. It only works where the
+     user has a hook that honours `grants.json`.
    - Something only the user can do (a merge, a `!` command, a dialog open in another session's window, which a relay
      can't answer): the question carries the link or command, with Done / Not yet.
      To approve in that session's own window: "Open a new terminal tab and run
@@ -383,8 +388,9 @@ Guide context: <N>k (hand off at 120k)
   dialogs were launches without it); `--allow-ask` only for a session the user will drive. `--lean` also denies
   Artifact, Workflow, SendFeedback and ReportFindings. Where the repo has a `.mcp.json`, add `--strict-mcp-config
   --mcp-config <repo>/.mcp.json` to the claude args. A launch by a session that is not the guide needs `--ledger
-  <path>`. `launch` warns when the prompt names no `uds:` socket or the folder is not trusted: fix it before relying
-  on the worker. `launch` also reads the machine's memory first: under 15% free or swap over 90% it refuses (exit 1)
+  <path>`. `launch` warns when the prompt names no `uds:` socket, the folder is not trusted, or the brief (or a `.md`
+  file it names) says a merge waits for the user's approval in the worker's own window: fix it before relying on the
+  worker. A prompt over 2 KB goes to `<ledger folder>/prompts/` and the worker gets a short "read and follow <file>". `launch` also reads the machine's memory first: under 15% free or swap over 90% it refuses (exit 1)
   and names the closed sessions to `claude stop`; under 30% free it warns and goes on. `--force` starts anyway; use it
   only after the user said so. Pick the model and effort from
   `references/model-choice.md` for the task it does first: money and business-rule fixes, release gates and design

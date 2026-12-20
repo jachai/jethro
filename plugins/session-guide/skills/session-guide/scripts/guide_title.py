@@ -395,6 +395,17 @@ def streams_module():
         return None
 
 
+def grants_module():
+    """guide_grants (standing grants), next to this script; None when it can't be loaded."""
+    try:
+        sys.modules.setdefault("guide_title", sys.modules[__name__])
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import guide_grants
+        return guide_grants
+    except Exception:
+        return None
+
+
 def away_module():
     """guide_away (away mode), next to this script; None when it can't be loaded."""
     try:
@@ -2420,6 +2431,7 @@ def cmd_launch(args):
     if sid and guide_or_closed(marker_content(sid)):
         raise SystemExit("%s is a guide or closed; it is not launched as a worker" % sid[:8])
     extra = launch_named(extra, level, stream, before, args, sid or "")
+    extra = prompt_to_file(extra, ledger or (os.path.expanduser(args.ledger) if args.ledger else guide_ledger()))
     extra = deny_tools(extra, ([] if args.allow_ask else ["AskUserQuestion"]) + (list(LEAN_DENIED) if args.lean else []))
     command = shlex.split(os.environ.get("SESSION_GUIDE_CLAUDE") or "claude")
     command += [] if "--bg" in extra or "--background" in extra else ["--bg"]
@@ -2708,10 +2720,74 @@ def launch_warnings(args, claude_args):
     found = []
     if args.successor_of and "uds:" not in claude_args[-1]:
         found.append("warning: the prompt names no uds: socket, so the successor won't know where to report")
+    if claude_args and not claude_args[-1].startswith("-"):
+        for where, text in stale_merge_lines(claude_args[-1])[:3]:
+            found.append("warning: %s says a merge waits for an approval in the worker's own window (\"%s\"). If a "
+                         "FINAL decision lets leads merge it, fix that line (and the resume file it came from): "
+                         "it copies itself into every successor." % (where, " ".join(text.split())[:140]))
     if folder_trusted(os.getcwd()) is False:
         found.append("warning: %s is not a trusted folder; a --bg session started here stops at the trust dialog. "
                      "Launch from the folder your own session runs in and give the worktree as an absolute path."
                      % os.getcwd())
+    return found
+
+
+PROMPT_FILE_BYTES = 2048  # SESSION_GUIDE_PROMPT_FILE_BYTES: a longer prompt goes to a file (0: never)
+
+
+def prompt_to_file(claude_args, ledger):
+    """`claude_args` with a long prompt (the last argument, over PROMPT_FILE_BYTES) written to
+    <ledger folder>/prompts/<name>-<time>.md (no ledger: <config>/session-guide/prompts/) and replaced by a short one
+    that keeps the brief's "You are '<name>'" and says to read and follow that file. Long inline prompts made
+    `claude --bg` exit before init (a 7 KB pasted RESUME, 12-20), and every byte of them sits in the worker's context
+    from its first turn."""
+    try:
+        limit = int(os.environ.get("SESSION_GUIDE_PROMPT_FILE_BYTES", PROMPT_FILE_BYTES))
+    except ValueError:
+        limit = PROMPT_FILE_BYTES
+    if not claude_args or claude_args[-1].startswith("-") or not limit:
+        return claude_args
+    prompt = claude_args[-1]
+    size = len(prompt.encode("utf-8"))
+    if size <= limit:
+        return claude_args
+    folder = os.path.join(os.path.dirname(os.path.abspath(ledger)) if ledger else
+                          os.path.join(config_dir(), "session-guide"), "prompts")
+    found = BRIEF_NAME.match(prompt)
+    name = found.group(1) if found else (flag_value(claude_args, "--name", "-n") or "worker")
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48] or "worker"
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, "%s-%s.md" % (slug, time.strftime("%Y%m%d-%H%M%S")))
+    with open(target, "w") as f:
+        f.write(prompt if prompt.endswith("\n") else prompt + "\n")
+    short = ("You are '%s'. " % found.group(1) if found else "") + \
+        "Your full brief is in %s (%.1f KB): read all of it with the Read tool first, then follow it exactly." % (
+            target, size / 1024.0)
+    print("prompt is %.1f KB: written to %s; the worker gets a %d-byte prompt that points to it" % (
+        size / 1024.0, target, len(short)))
+    return claude_args[:-1] + [short]
+
+
+# A brief (or a file it names) that still says a merge waits for the user's approval in the worker's own window. When a
+# FINAL decision has since let leads merge (stage branches, say), that line is stale and copies itself into every
+# successor's resume file.
+IN_WINDOW_MERGE = re.compile(r"merg\w*[^.\n]{0,160}\b(approv\w*|permission|says? yes|typed?|ok)\b[^.\n]{0,80}\b(in|from)\s+(your|its|the "
+                             r"(lead|worker)'?s?)\s+(own\s+)?window", re.I)
+
+
+def stale_merge_lines(prompt):
+    """(where, line) for each line in the prompt, and in the .md files it names by absolute path (at most 5, each
+    under 200 KB), that makes a merge wait for an approval in the worker's own window."""
+    found = [("prompt", m.group(0)) for m in IN_WINDOW_MERGE.finditer(prompt)]
+    for path in re.findall(r"(/[^\s'\"`]+\.md)\b", prompt)[:5]:
+        try:
+            if os.path.getsize(path) > 200 * 1024:
+                continue
+            with open(path, errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        found += [(path, m.group(0)) for m in IN_WINDOW_MERGE.finditer(text)]
     return found
 
 
@@ -3209,6 +3285,9 @@ def main(argv=None):
     archive = archive_module()
     if archive is not None:
         archive.add_parser(sub)
+    grants = grants_module()
+    if grants is not None:
+        grants.add_parser(sub)
     args = p.parse_args(argv)
     commands = {"hook": lambda a: cmd_hook(), "mark": cmd_mark, "unmark": cmd_unmark, "retire": cmd_retire,
                 "guided": lambda a: set_level(a, GUIDED, guided_prefix()),
@@ -3220,7 +3299,8 @@ def main(argv=None):
                 "result-answer": cmd_result_answer, "results-defer": cmd_results_defer, "working": cmd_working,
                 "finished": cmd_finished, "launch": cmd_launch, "settle-wait": cmd_settle_wait, "reconcile": cmd_reconcile,
                 "claim": lambda a: claims.cmd_claim(a), "stream": lambda a: streams.cmd_stream(a),
-                "away": lambda a: away.cmd_away(a), "archive": lambda a: archive.cmd_archive(a)}
+                "away": lambda a: away.cmd_away(a), "archive": lambda a: archive.cmd_archive(a),
+                "grant": lambda a: grants.cmd_grant(a)}
     return commands[args.cmd](args)
 
 
