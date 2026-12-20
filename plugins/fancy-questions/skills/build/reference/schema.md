@@ -32,6 +32,7 @@ merged in file-name order.
 | `short` | required | ≤ 60 chars; the list entry and summary row. |
 | `question` | required | ≤ 240 chars, the reader's words. |
 | `recommend` | required | ≤ 240 chars; shown as "We recommend: …". |
+| `context` | | Background shown above the question: `{what, source, status}`, each a string ≤ 240 chars, at least one. `what` = what it is, `source` = where it came from, `status` = where it stands now (live, built, waiting). Plain words, no plan codes; numbers still need `facts`. Also allowed on a part. |
 | `today`, `after` | | `{label?, text}` or a plain string. Labels default to "Today" / "After". |
 | `example` | | Worked example. If it has `$` + digit or any 2+ digit number, `facts` must not be empty. |
 | `facts` | | `[{text, verified: true\|false}]`. Unverified ones render as an amber "not checked" line. |
@@ -42,7 +43,7 @@ merged in file-name order.
 | `visual` | warned | One visual (see visuals.md). A card with no visual builds with a warning. |
 | `options` | required | 2-6 options (aim for 2-5), see below. |
 | `notePrompt` | | Placeholder for the always-shown free-text box. |
-| `parts` | | Up to 3 extra questions on the same screen ("Part 2 of 3"). Each has the question fields (`id, question, recommend, today, after, example, facts, links, visual, options, notePrompt`) but no `section`, `short` or `parts`. The card is done only when every part is answered; Next is blocked until then. |
+| `parts` | | Up to 3 extra questions on the same screen ("Part 2 of 3"). Each has the question fields (`id, question, recommend, context, today, after, example, facts, links, visual, options, notePrompt`) but no `section`, `short` or `parts`. The card is done only when every part is answered; Next is blocked until then. |
 
 ## Option
 

@@ -48,3 +48,16 @@ test('collect skill: zero answers after sharing asks for the Copy all my answers
   assert.match(s, /qw-preshare-check/);
   assert.match(s, /Never write pasted answers into\s+the artifact's db/);
 });
+
+import { load, check as lintCheck } from '../scripts/lint.mjs';
+test('context field: lints, renders above the question in both parts, rejects bad shapes', () => {
+  const { page, cards } = load(join(root, 'skills/build/examples/minimal'));
+  const ctx = { what: 'A fee rule.', source: 'Raised in the Dec call.', status: 'Live today.' };
+  cards[0].context = ctx; cards[1].parts[0].context = { status: 'Only a status.' };
+  assert.deepEqual(lintCheck(page, cards).errors, []);
+  const html = build(join(root, 'skills/build/examples/minimal'));
+  assert.ok(html.app.includes('class="ctx"') && html.app.indexOf('class="ctx"') < html.app.indexOf('<h2>${esc(q.question)}'));
+  for (const bad of [{}, { what: 'x'.repeat(241) }, { why: 'x' }, 'text']) {
+    cards[0].context = bad; assert.ok(lintCheck(page, cards).errors.length, JSON.stringify(bad));
+  }
+});

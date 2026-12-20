@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.0] - 2026-12-20
+- New per-card `context` field: a Background block above the question with `what` it is, `source` where it came
+  from and `status` where it stands (each ≤ 240 chars, at least one; also allowed on a part). Renders in both
+  themes and at phone width. Builds no longer need to patch the built page.
+
 ## [0.2.3] - 2026-11-22
 - Phone width, summary: the table no longer runs off the screen when cards carry ticket ids. Below 560px a row
   shows the id and the answer on one line with the question under them, and an id breaks only when it is wider

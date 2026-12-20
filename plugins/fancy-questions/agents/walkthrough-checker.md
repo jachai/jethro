@@ -18,7 +18,8 @@ Checks (stop a check at its first failure and move on):
    link that opens.
 2. **Every card, light and dark, at desktop width and at 390px** (screenshot one card per theme per width;
    check every card by script): `document.documentElement.scrollWidth <= innerWidth`; every card's visual has
-   content; for each `svg text` the `getBBox()` lies inside the svg's viewBox; no text is cut off. Switch theme
+   content; a card whose data has `context` shows one `.ctx` block above its question with those lines (a card
+   without it shows none) and the block does not overflow; for each `svg text` the `getBBox()` lies inside the svg's viewBox; no text is cut off. Switch theme
    with `document.documentElement.dataset.theme = 'light' | 'dark'`.
 3. **Options:** on every card and part the first `.opt` holds `.rec` ("Recommended"); every part has a
    `textarea[data-note]`.

@@ -184,8 +184,9 @@ function picksHTML(q,o,i,a,p){
 function blockHTML(q,p){
   const a=answers[q.id]||{};
   const facts=(q.facts||[]).filter(f=>!f.verified);
+  const cx=q.context, ctx=cx?`<div class="ctx"><span class="lbl">Background</span>${[['what','What it is'],['source','Where it came from'],['status','Where it stands']].filter(([k])=>cx[k]).map(([k,l])=>`<p><b>${l}.</b> ${esc(cx[k])}</p>`).join('')}</div>`:'';
   return `<div class="part" data-part="${p}">
-  <h2>${esc(q.question)}</h2>
+  ${ctx}<h2>${esc(q.question)}</h2>
   <p class="recline"><b>We recommend:</b> ${esc(q.recommend)}</p>
   ${q.today?`<p class="today"><span class="lbl">${esc(q.today.label||'Today')}</span>${esc(q.today.text)}</p>`:''}
   ${q.after?`<p class="today"><span class="lbl">${esc(q.after.label||'After')}</span>${esc(q.after.text)}</p>`:''}
