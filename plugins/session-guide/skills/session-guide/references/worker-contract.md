@@ -18,7 +18,7 @@ uds:<socket path>; send to that socket, never a title). Until your guide says ot
 3. Rulings the guide relays as "Decision N FINAL" override anything earlier, including an answer the user gave you
    directly. If the user tells you something that contradicts a FINAL decision, tell the guide before you build on it.
 4. End-of-work reports always go by SendMessage. Start the report and your final `result:` line with the protocol
-   word in upper case (HANDED OFF, BLOCKED, DONE, MERGE READY): the guide's reconcile reads that first word, not
+   word in upper case (HANDED OFF, BLOCKED, DONE, MERGE READY, or MERGED once you merged a branch you may merge yourself): the guide's reconcile reads that first word, not
    the prose after it (only your stream's icon may come before it: "🏠 BLOCKED: …"). HANDED OFF, BLOCKED, DONE and MERGE READY are sent to the guide's
    socket, uds:<socket path> exactly as written above, never to the guide's session title (a send to a title fails
    and the report is lost). A guide change never suspends this: keep sending to that socket; the old guide forwards
@@ -27,7 +27,8 @@ uds:<socket path>; send to that socket, never a title). Until your guide says ot
    the guide's reconcile reads it. A report that is only in your final message reaches nobody.
    Stops: if a cost or usage guard stops you, send the guide BLOCKED; an approval it relays from the user counts.
    Near your context limit, finish the current commit, write a handoff with a paste-ready resume prompt (the resume
-   file at most 5 KB: point to plans, logs and code by path and line range instead of copying them in), then start
+   file at most 5 KB: point to plans, logs and code by path and line range instead of copying them in). Read code
+   the same way, by `sed -n` ranges or a helper that returns a summary, never whole big files, then start
    your successor yourself, from the folder your own session runs in (a trusted folder; a new worktree is not one, and
    a --bg session started inside it stops at the trust dialog, so the prompt gives the worktree as an absolute path, to
    be worked through absolute paths, `git -C` and subshells):

@@ -11,7 +11,7 @@ Only the ledger's live guide may add a grant; anyone may revoke one. The state i
 (like streams.json):
 
     {"grants": [{"id": "g1", "stream": "billing", "decision": "2801", "cmd": "python3 ~/bin/upload-shots a.png",
-                 "at": "2026-12-20 18:05", "at_ts": 1797000300.0, "expires_ts": 1797043500.0,
+                 "at": "2026-12-20 18:05", "at_ts": 1797818700.0, "expires_ts": 1797861900.0,
                  "by": "<guide session id>", "revoked": null, "note": ""}]}
 
 `cmd` is the command line exactly as approved, surrounding whitespace aside; a call matches only when it is the same
@@ -51,14 +51,18 @@ def path(ledger):
 
 def load(ledger):
     """The grants list. A missing file is an empty list; an unreadable or malformed one raises ValueError/OSError."""
-    target = path(ledger)
-    if not os.path.exists(target):
+    try:
+        with open(path(ledger), encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
         return []
-    with open(target, encoding="utf-8") as f:
-        data = json.load(f)
     grants = data.get("grants") if isinstance(data, dict) else None
     if not isinstance(grants, list) or not all(isinstance(g, dict) for g in grants):
         raise ValueError("no \"grants\" list of objects")
+    for g in grants:
+        if not all(isinstance(g.get(k), str) for k in ("id", "stream", "cmd")) or not all(
+                isinstance(g.get(k), (int, float)) for k in ("at_ts", "expires_ts")):
+            raise ValueError("grant %r lacks id/stream/cmd text or at_ts/expires_ts numbers" % g.get("id"))
     return grants
 
 
@@ -90,7 +94,7 @@ def refusal(cmd):
         return "it can't be split into words"
     names = [os.path.basename(w).lower() for w in words]
     lowered = [w.lower() for w in words]
-    hit = next((w for w in lowered if w in NEVER_WORDS), "")
+    hit = next((w for w in lowered + names if w in NEVER_WORDS), "")  # names: /usr/bin/psql is psql
     if hit:
         return "it has %r" % hit
     for program, subcommands in NEVER_PAIRS.items():

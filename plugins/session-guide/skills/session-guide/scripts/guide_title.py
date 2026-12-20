@@ -2738,7 +2738,7 @@ PROMPT_FILE_BYTES = 2048  # SESSION_GUIDE_PROMPT_FILE_BYTES: a longer prompt goe
 
 def prompt_to_file(claude_args, ledger):
     """`claude_args` with a long prompt (the last argument, over PROMPT_FILE_BYTES) written to
-    <ledger folder>/prompts/<name>-<time>.md (no ledger: <config>/session-guide/prompts/) and replaced by a short one
+    <ledger folder>/prompts/<name>-<time>-<random>.md (no ledger: <config>/session-guide/prompts/) and replaced by a short one
     that keeps the brief's "You are '<name>'" and says to read and follow that file. Long inline prompts made
     `claude --bg` exit before init (a 7 KB pasted RESUME, 12-20), and every byte of them sits in the worker's context
     from its first turn."""
@@ -2780,6 +2780,9 @@ def is_flag(arg):
 # A brief (or a file it names) that still says a merge into a stage branch waits for the user's approval in the
 # worker's own window. When a FINAL decision has since let leads merge stage branches, that line is stale and copies
 # itself into every successor's resume file. Merges into the main branches are left alone.
+# Not such a rule: one that lifts the approval ("without", "no longer"), or a merge into a main branch.
+STAGE_RULE_EXEMPT = re.compile(r"\b(without|no longer|not needed|needn't|doesn't need|don't need)\b|"
+                               r"\binto\s+(main|master|develop|release\S*)\b", re.I)
 IN_WINDOW_STAGE = re.compile(r"stage[^.\n]{0,200}\bin-window\b|\bin-window\b[^.\n]{0,200}stage", re.I)
 IN_WINDOW_MERGE = re.compile(r"merg\w*[^.\n]{0,160}\b(approv\w*|permission|says? yes|typed?|ok)\b[^.\n]{0,80}\b(in|from)\s+(your|its|the "
                              r"(lead|worker)'?s?)\s+(own\s+)?window", re.I)
@@ -2789,8 +2792,11 @@ def stage_merge_rules(text):
     """The matched text of each sentence in `text` that makes a stage-branch merge wait for the user's approval in
     the worker's own window."""
     found = []
-    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
-        if "stage" not in sentence.lower() or "merg" not in sentence.lower():
+    # A sentence may wrap over lines; a blank line or a list item starts a new one.
+    for sentence in re.split(r"(?<=[.!?])\s+|\n\s*\n|\n\s*(?:[-*]|\d+[.)])\s", text):
+        sentence = " ".join(sentence.split())
+        low = sentence.lower()
+        if "stage" not in low or "merg" not in low or STAGE_RULE_EXEMPT.search(sentence):
             continue
         hit = IN_WINDOW_MERGE.search(sentence) or IN_WINDOW_STAGE.search(sentence)
         if hit:

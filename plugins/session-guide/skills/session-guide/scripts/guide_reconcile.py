@@ -67,7 +67,7 @@ RESUME = re.compile(r"(?:~|/)[\w.@+-]*(?:/[\w.@+-]+)*/[\w.@+-]*(?:resume|prompt|
 # ("DONE: nothing needs you", "waiting for CI was slow") are not a block.
 BLOCKED_FIRST = re.compile(FIRST + r"(?:BLOCKED|NEEDS|WAITING)\b")
 SUCCESSOR = re.compile(r"successor (?:of|to)\b[^\[\]|]{0,60}\[([0-9a-fA-F]{6,36})\]", re.I)
-REPORT_WORD = re.compile(r"\b(HAND(?:ED|ING)[ -]?OFF|BLOCKED|MERGE READY|DONE|READY|NEEDS?|WAITING)\b")
+REPORT_WORD = re.compile(r"\b(HAND(?:ED|ING)[ -]?OFF|BLOCKED|MERGE READY|MERGED|DONE|READY|NEEDS?|WAITING)\b")
 PATH = re.compile(r"(?:~|/)[\w.@+-]*(?:/[\w.@+-]+)+\.(?:md|txt)\b")
 
 

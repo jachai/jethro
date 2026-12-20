@@ -17,16 +17,19 @@ All notable changes to this project are documented here. The format is based on
   the word sits in the line. Only the ledger's live guide adds a grant; anyone may revoke one. The command is kept
   exactly as approved. The file only records grants: a PreToolUse hook of the user's own honours them.
 - **`launch` writes a long prompt to a file.** A prompt over 2 KB (`SESSION_GUIDE_PROMPT_FILE_BYTES`, 0 turns it off)
-  goes to `<ledger folder>/prompts/<name>-<time>.md`, and the worker gets "You are '<name>'. Your full brief is in
-  <file>: read all of it, then follow it." A 7 KB pasted RESUME made `claude --bg` exit before init (12-20).
+  goes to `<ledger folder>/prompts/<name>-<time>-<random>.md`, and the worker gets "You are '<name>'. Your full brief
+  is in <file>: read all of it, then follow it." A 7 KB pasted RESUME made `claude --bg` exit before init (12-20).
 - **`launch` warns about a stale in-window stage merge rule.** When the prompt, or a `.md` file it names by absolute
   path, says a stage-branch merge waits for the user's approval in the worker's own window, `launch` prints the line:
   if a FINAL decision now lets leads merge stage branches, the line is stale and copies itself into every successor's
-  resume file.
+  resume file. A sentence that lifts the approval ("without", "no longer") or merges into a main branch is not flagged,
+  and a sentence wrapped over lines is read whole.
 
 ### Changed
 - Worker contract, rule 4: the resume file a worker leaves its successor is at most 5 KB, with plans, logs and code
-  pointed to by path and line range instead of copied in.
+  pointed to by path and line range instead of copied in. Workers read code the same way (`sed -n` ranges or a helper that returns a summary).
+- Worker contract, rule 4: MERGED is a report word, for a branch the worker may merge itself (a stage branch); the
+  reconcile reads it like MERGE READY.
 
 ## [0.1.32] - 2026-12-14
 
