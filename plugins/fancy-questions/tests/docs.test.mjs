@@ -49,6 +49,10 @@ test('collect skill: zero answers after sharing asks for the Copy all my answers
   assert.match(s, /Never write pasted answers into\s+the artifact's db/);
 });
 
+test('collect skill: a carried-over card keeps its context and updates its status', () => {
+  assert.match(skill('collect'), /carried-over card keeps its `context`[\s\S]*`status` line updated/);
+});
+
 test('context field lint: partial objects pass, every bad shape names its error', () => {
   const { page, cards } = load(join(root, 'skills/build/examples/minimal'));
   const errs = ctx => { cards[0].context = ctx; return check(page, cards).errors.join('\n'); };
