@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.3.1] - 2026-12-21
+- Collect: a card carried over to the next round keeps its `context` (Background), with its `status` line updated.
+
 ## [0.3.0] - 2026-12-20
 - New per-card `context` field: a Background block above the question with `what` it is, `source` where it came
   from and `status` where it stands (each ≤ 240 chars, at least one; also allowed on a part). Renders in both

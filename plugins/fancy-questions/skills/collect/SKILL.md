@@ -40,7 +40,8 @@ conversation). Data dir: the one whose `state.md` names this URL; otherwise `wal
    "picks", "note", "recommended": true|false}], "discuss": [qid...], "open": [qid...]}`. The next round's
    `page.json` takes `lastRound: {"url": <this url>, "decided": <decided.length>, "label": "last round (<date>)"}`;
    the next round's cards leave out what was decided, and carry over the discuss and open ones only after the
-   call has happened or the user says so.
+   call has happened or the user says so. A carried-over card keeps its `context` (Background), with its
+   `status` line updated to say where it stands now.
 5. **Report** in at most 8 lines: answered count, the decided list in one line each, what needs a call, what is
    open, and the two file paths. Never delete or change the records: the artifact's db is the record of what
    the reader said.
