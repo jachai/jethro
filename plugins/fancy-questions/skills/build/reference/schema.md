@@ -93,5 +93,5 @@ the page tells the reader what is noted.
 `qw build` picks one of `sky`, `skyline`, `garden`, `sea` and one of the sound sets in `page/sounds.mjs` (`wood`,
 `toys`, `synth`) at random, and writes `{slug, audience, picture, sounds, at}` to `<dir>/round-picture.json`. A
 rebuild of the same slug keeps both. A new page never gets what the last page on this computer had; while others are
-left, it also avoids this `audience`'s last ones and `lastRound.picture` and `lastRound.sounds`. The last 50 pages are in `used.json` in
+left, it also avoids this `audience`'s last ones and `lastRound.picture`. The last 50 pages are in `used.json` in
 the plugin's data folder. There is nothing to choose and nothing to ask the user.

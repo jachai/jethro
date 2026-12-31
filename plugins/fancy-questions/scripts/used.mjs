@@ -22,7 +22,9 @@ export function readUsed() {
 export function remember(entry, fresh) {
   const rows = readUsed(), at = rows.findLastIndex(r => r.slug === entry.slug), merged = { ...rows[at], ...entry };
   if (!fresh && (at < 0 || JSON.stringify(merged) === JSON.stringify(rows[at]))) return;
-  const next = fresh ? [...rows.filter(r => r.slug !== entry.slug), { ...entry, at: new Date().toISOString() }].slice(-KEPT) : rows.map((r, i) => (i === at ? merged : r));
+  const next = fresh
+    ? [...rows.filter(r => r.slug !== entry.slug), { ...entry, at: new Date().toISOString() }].slice(-KEPT)
+    : rows.map((r, i) => (i === at ? merged : r));
   const file = recordFile(), draft = `${file}.${process.pid}`;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(draft, JSON.stringify(next, null, 1) + '\n');

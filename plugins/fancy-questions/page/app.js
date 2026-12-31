@@ -453,8 +453,9 @@ function playSound(...events){
 /* True the first time only: some sounds would tire on a second hearing. */
 function firstTime(id){ if(heard.has(id)) return false; heard.add(id); return true; }
 function stepSound(n, dir){
-  if(n===TOTAL+1 && answered()===TOTAL && firstTime('ending')) playSound(...((PAGE.ending||{}).picture?['reveal']:[]), 'music', 'compliment');
-  else if(n===TOTAL+1 && answered() && answered()<TOTAL && firstTime('praise')) playSound('compliment');
+  const end=n===TOTAL+1, complete=answered()===TOTAL;
+  if(end && complete && firstTime('ending')) playSound(...((PAGE.ending||{}).picture?['reveal']:[]), 'music', 'compliment');
+  else if(end && !complete && endingFacts(endingInput()).length && firstTime('praise')) playSound('compliment');
   else playSound(dir<0 ? 'back' : n===TOTAL && TOTAL>1 && !isDone(Q[n-1]) && firstTime('last') ? 'last' : 'next');
 }
 function paintSound(){ const b=$('snd'); if(!b) return; b.classList.toggle('muted', muted); b.setAttribute('aria-pressed', String(!muted));

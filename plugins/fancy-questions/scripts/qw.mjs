@@ -25,13 +25,13 @@ function readChoice(dir) {
 }
 
 // field: 'picture' or 'sounds'. A rebuild keeps its own. A new page gets one at random: never the last page's and, while
-// others are left, neither this reader's last one nor lastRound's.
-function choose(dir, page, field, all) {
+// others are left, neither this reader's last one nor `avoid`.
+function choose(dir, page, field, all, avoid) {
   const own = readChoice(dir), ids = Object.keys(all);
   if (own && own.slug === page.slug && Object.hasOwn(all, own[field])) return own[field];
   const used = readUsed().filter(r => r[field]);
   const sameReader = used.findLast(r => page.audience && r.audience === page.audience);
-  return pickRandom(ids, [used.at(-1)?.[field], sameReader?.[field], page.lastRound?.[field]]);
+  return pickRandom(ids, [used.at(-1)?.[field], sameReader?.[field], avoid]);
 }
 
 function soundData(set) {
@@ -47,7 +47,7 @@ export function build(dir) {
   const { errors, warnings } = check(page, cards);
   if (errors.length) return { errors, warnings };
   if (page.ending?.hearBack) page.ending.hearBack = { by: page.ending.hearBack.by }; // the source is for the builder, not the reader
-  const data = { page, cards, contextLabels: CONTEXT_LABELS, picture: choose(dir, page, 'picture', PICTURES), sounds: soundData(choose(dir, page, 'sounds', SOUND_SETS)) };
+  const data = { page, cards, contextLabels: CONTEXT_LABELS, picture: choose(dir, page, 'picture', PICTURES, page.lastRound?.picture), sounds: soundData(choose(dir, page, 'sounds', SOUND_SETS)) };
   const json = JSON.stringify(data).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
   const app = readFileSync(join(ROOT, 'page', 'app.js'), 'utf8')
     .replace('/*QW_PICTURES*/', () => pageModule('pictures.mjs'))
