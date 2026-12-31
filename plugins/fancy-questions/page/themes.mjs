@@ -124,7 +124,7 @@ export function makeTheme(name, seed) {
   r(); // the first number of near seeds is nearly the same
   const main = Math.floor(r() * 360), [second, third] = [[30, 330], [180, 30], [150, 210], [120, 240], [60, 180]][Math.floor(r() * 5)];
   const hues = [main, (main + second) % 360, (main + third) % 360], c = (s, l) => hex(main, s, l);
-  const drawn = side => colours.map(([hue, s, ...l]) => hex(hues[hue], s, l[side]));
+  const drawn = side => colours.map(([hue, s, ...l]) => hex(hues[hue], side ? s * .7 : s, l[side]));
   // Yellow and green are bright at a lightness where blue is dark: they go further down in light, less far up in dark.
   const bright = main > 24 && main < 200;
   const body = draw(r), flipped = r() < .5;

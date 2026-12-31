@@ -131,6 +131,7 @@ const LAYOUT = `
 .bar{background:var(--surface);padding-inline:16px;border-radius:0 0 16px 16px;box-shadow:var(--shadow)}
 body::before{background:var(--surface)}
 main{margin-top:22px}
+@media (max-width:700px){main{margin-top:84px}}
 .shell{padding-bottom:clamp(90px,20vh,190px)}
 .picturebox,.visitline,.page-dates{background:var(--surface);border-radius:14px}
 .picturebox{padding:10px;box-shadow:var(--shadow)}
