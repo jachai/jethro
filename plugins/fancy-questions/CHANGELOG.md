@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0] - 2026-12-31
+- An answer does something: the picked option gets a "Decided" stamp ("To discuss" on a discuss pick), a "Then: …"
+  line from the new option field `then` says what happens now, and a receipt grows under the card.
+- Each round has a picture (night sky, skyline, garden or sea) and each answered card adds a piece. `qw build` picks
+  it and remembers it in `round-picture.json`: never the last page's, never the same reader's last one.
+- The last screen: up to three true and kind facts (faster than the estimate, notes written, answers that differ
+  from the recommendation, all in one go), a surprise picture drawn for the page, what starts now, and when the
+  reader hears back. New `page.json` field `ending`. Time away from the page is not counted; a slow or partial
+  round gets another compliment; a date shows only when it has a source. `qw ending <dir>` previews the picture
+  for the sender.
+- The page notes, in its own `visits` collection, when each reader first and last opened it and the furthest card
+  they reached; a line at the foot of the page says so. Not an answer, and silent for a reader who may not write.
+  Collect reports it.
+- Older data still builds; missing `then` lines and `ending.picture` are warnings. Published pages and saved answers
+  are not touched.
+
 ## [0.3.1] - 2026-12-21
 - Collect: a card carried over to the next round keeps its `context` (Background), with its `status` line updated.
 

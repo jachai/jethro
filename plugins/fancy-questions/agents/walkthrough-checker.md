@@ -29,11 +29,19 @@ Checks (stop a check at its first failure and move on):
 5. **One save:** pick the recommended option on card 1; `#savetxt` shows "Saved …"; `ArtifactData list`
    collection `answers` shows the doc (id = the question id); delete it with `ArtifactData delete` using that
    doc's version as `if_version`; reload: card 1 shows unanswered (clear `localStorage` keys `qw-<slug>-*` too).
-   Delete every record you created; the page must have zero test records when you finish.
-6. **Summary:** the last screen's `#copybox` text names every card and part, one line each; every card and the
+   Delete every record you created; the page must have zero test records when you finish. That includes your own
+   doc in collection `visits`: check that it is there (`firstOpened`, `lastOpened`, `lastCard`), and delete it last,
+   after the page's tab is closed.
+6. **An answer does something:** after a pick the option carries the "Decided" stamp ("To discuss" on the discuss
+   one), `.then` shows that option's line, and `#round` shows one more piece and the answer in the receipt.
+7. **Ending:** with every card answered, the last screen shows `.kind` facts that are true for what you did, the
+   `.surprise` picture with its alt text (fits, nothing cut off, both themes; still with `#reduce-motion` in the
+   URL) and `#starts` with a date only if `page.json` has `ending.hearBack`. With one card open there is no picture
+   and no missing-count in the heading.
+8. **Summary:** the last screen's `#copybox` text names every card and part, one line each; every card and the
    summary have a "Copy all my answers" button (`[data-copyall]`). `#nosave` is hidden while saving works.
-7. **Console:** no errors from the page.
-8. Close every tab you opened with `tabs_close_mcp`.
+9. **Console:** no errors from the page.
+10. Close every tab you opened with `tabs_close_mcp`.
 
 Reply with at most 10 lines: `PASS` or `FAIL` first, then one line per failed check as
 `<check #> <card id>: <what is wrong> → <data fix>` (e.g. `2 q-fee: bars label "Change order today (moved)"

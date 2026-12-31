@@ -26,7 +26,16 @@ While the jethro repo is private, the clone uses your own git credentials: run `
   `cards/*.json`, runs `qw build`, publishes a NEW artifact (shared db + viewer profile), and has the
   `walkthrough-checker` agent look at it in Chrome before calling it ready.
 - `/fancy-questions:collect <artifact url>`: reads the saved answers into `answers.md` and
-  `decided.json`, which seeds "decided last round" on the next page.
+  `decided.json`, which seeds "decided last round" on the next page. It also says when the reader first and last
+  opened the page and how far they got.
+
+## What the reader sees
+
+- An answer does something: a "Decided" stamp, one "Then: …" line, and a receipt that grows under the card.
+- Each round has its own picture (night sky, skyline, garden, sea). Every answer adds a piece.
+- The last screen has a few true, kind facts, a small surprise drawn for that page, what starts now, and when they
+  hear back.
+- All motion and sound stay off under reduced motion.
 
 The CLI works on its own too (Node 20+, no dependencies):
 
@@ -35,6 +44,7 @@ bin/qw new walkthrough/my-round     # start from the minimal example
 bin/qw lint walkthrough/my-round    # check only
 bin/qw stats walkthrough/my-round   # cards, minutes, urgent, visuals per kind
 bin/qw build walkthrough/my-round   # check + write walkthrough/my-round/index.html
+bin/qw ending walkthrough/my-round  # preview of the surprise picture and the ending note
 ```
 
 - Data contract: `skills/build/reference/schema.md` (enforced by `scripts/lint.mjs`).

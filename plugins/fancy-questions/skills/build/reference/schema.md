@@ -18,8 +18,9 @@ merged in file-name order.
 | `whyline`, `thanks`, `notePrompt` | | Override the default help line, the all-done line, and the note placeholder. |
 | `discussWith` | | Name used by the standard discuss option: "Park it for a call with Sam." |
 | `author` | | Who the answers go to (a first name). The page names them when saving fails: "Your answers are NOT reaching Sam". Defaults to `discussWith`. |
-| `lastRound` | | `{url, label, decided, decidedLabel}`: link to the last page and a "5 built · 6 for you" legend. `decided` is a whole number. |
+| `lastRound` | | `{url, label, decided, decidedLabel}`: link to the last page and a "5 built · 6 for you" legend. `decided` is a whole number. `picture` (`sky`, `skyline`, `garden`, `sea`): the last page's round picture, so this one gets another; only needed when that page's data dir is not next to this one. |
 | `stats` | | `[{value, what, how}]`: counters on the opening screen (`value` is a number). |
+| `ending` | warned | `{picture: {svg, alt}, starts, hearBack: {by, source}}`, the last screen. `picture` (warned when missing): a drawing under the rules of the `svg` visual, ≤ 20,000 chars, `alt` ≤ 160; it may not name the audience. `starts` ≤ 240 chars; naming a day there is a warning. `hearBack.by` is `YYYY-MM-DD` and needs a `source`, which stays out of the page; without `hearBack`, or once the day has passed, the page says the author will be in touch. |
 | `minutesPerCard` | | Default 0.75; 0-10. Drives "About N minutes". |
 | `allowedHosts` | | If set, every URL on the page must be on one of these hosts (or a subdomain). |
 
@@ -54,11 +55,12 @@ merged in file-name order.
 | `name` | required | ≤ 70 chars. |
 | `sub` | required | ≤ 200 chars, what it means. |
 | `impact` | | ≤ 200 chars of text; may use only `<b> <i> <em> <strong>`. |
+| `then` | warned | ≤ 120 chars: what happens now because of this answer, shown as "Then: …" under the options once it is picked and again on the last screen. Don't start it with "Then". Every option of a question gets one, equally neutral. |
 | `recommended` | | Exactly one option per question, and it must be first. |
 | `picks` | | "Tick some": `{label, items[] \| groups[{name, items[]}], min, hint?, always?}`. Items are strings or `{value, label?, detail?}`; values unique. `min` defaults to 1: picking the option with fewer ticks shows "Tick at least N" and does not save. `always: true` (one option per question) shows the switches without picking first; ticking one selects the option, unticking all deletes the answer. Use `groups` for long lists (collapsible, with counts). |
 
 `{"tone": "discuss"}` alone expands to id `discuss`, "Let's discuss", "Park it for a call (with discussWith)",
-"Nothing changes until we talk." Put it last.
+"Nothing changes until we talk." and "Then: this one stays open until you have talked it through." Put it last.
 
 ## Text rules (every string)
 
@@ -76,3 +78,18 @@ merged in file-name order.
 Doc id = the question id (card or part), collection `answers`:
 `{v:1, page, qid, card, part, section, tickets (ids joined with ", "), question, optionId, choice (the tone), label, picks[], note, by, at}`.
 `card` is the card id, `part` is 0 for the card itself and 1-3 for parts.
+
+## Opened record (what `collect` reads)
+
+Doc id = the reader's user id, collection `visits`, apart from the answers:
+`{v:1, page, by, owner, firstOpened, lastOpened, lastCard (card id, "" = only the overview), lastCardNumber, cards}`.
+`lastCard` is the furthest card opened, in page order. `owner: true` is the page's own owner (their checks, not the
+reader). A reader who may not save answers leaves no record and sees no message about it. One line at the foot of
+the page tells the reader what is noted.
+
+## Round picture
+
+`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and writes `{picture, slug, audience, at}` to
+`<dir>/round-picture.json`. A rebuild of the same slug keeps it. A new slug never gets the picture of the newest
+data dir next to it, of the newest one for the same `audience`, or of `lastRound.picture`; of the rest it takes the one
+used longest ago.
