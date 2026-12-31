@@ -278,12 +278,13 @@ function endingFacts(f){
   if(complete&&f.timed&&!f.away&&f.total>1) out.push('All in one go, from the first question to the last.');
   if(f.talk) out.push(`You marked ${plural(f.talk,'question')} to talk through, so nobody has to guess.`);
   if(!out.length&&f.done) out.push(f.done===1?'One open question now has an answer.':`${f.done} open questions now have an answer.`);
+  if(!out.length&&f.started) out.push('You have made a start, and every answer helps.');
   return out.slice(0,3);
 }
 function endingInput(){
   const mine=ALLQ.filter(q=>answers[q.id]&&(clock.ids.includes(q.id)||(meId&&answers[q.id].by===meId)));
   const picked=mine.map(q=>optOf(q, answers[q.id])).filter(Boolean);
-  return {done:answered(), total:TOTAL, ms:clock.ms, estimate:minutes(TOTAL), timed:ALLQ.every(q=>clock.ids.includes(q.id)), away:clock.away, unsure:clock.unsure,
+  return {done:answered(), started:Q.some(anyDone), total:TOTAL, ms:clock.ms, estimate:minutes(TOTAL), timed:ALLQ.every(q=>clock.ids.includes(q.id)), away:clock.away, unsure:clock.unsure,
     notes:mine.filter(q=>answers[q.id].note).length, own:picked.filter(o=>!o.recommended&&o.tone!=='discuss').length, talk:picked.filter(o=>o.tone==='discuss').length};
 }
 function endingHTML(){

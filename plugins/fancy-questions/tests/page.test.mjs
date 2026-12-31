@@ -35,7 +35,7 @@ async function run({ appSrc = app, db = 'ok', visit = null, now = null, can = nu
     addEventListener: (t, fn) => { (handlers[t] ||= []).push(fn); },
   };
   const store = {
-    collection: () => ({ onSnapshot: (ok, err) => { setTimeout(() => db === 'listenerError' ? err({ code: 'unavailable' }) : ok({ docs: docs.map(r => ({ id: r.qid, data: () => r })), metadata: { fromCache: false } }), 0); return () => {}; } }),
+    collection: () => ({ onSnapshot: (ok, err) => { setTimeout(() => db === 'listenerError' ? err({ code: 'unavailable' }) : ok({ docs: docs.map(r => ({ id: r.qid, data: () => ({ ...r }) })), metadata: { fromCache: false } }), 0); return () => {}; } }),
     doc: path => ({
       set: async r => { if (db === 'refuse') { const e = new Error('no'); e.code = 'invalid_argument'; throw e; } writes.push([path, r]); },
       delete: async () => {},
@@ -278,6 +278,7 @@ test('ending facts: only true and kind ones; a slow, interrupted, untimed or par
   assert.match(said({ ms: 900000, notes: 2, own: 1, talk: 1 }), /2 notes.*1 question you saw it differently.*All in one go/);
   assert.equal(T.endingFacts(facts({ notes: 1, own: 1, talk: 1 })).length, 3);
   assert.equal(said({ done: 0 }), '');
+  assert.equal(said({ done: 0, started: true }), 'You have made a start, and every answer helps.', 'one part of a card answered');
 });
 test('answering time: a long time with the page hidden is not counted; a long quiet stretch in view claims no time', async () => {
   let t = 1e12; class Clock extends Date { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }
