@@ -3,23 +3,24 @@
    To drop a set, delete its line in SOUND_SETS; qw build picks one set per page, like the round's picture. */
 
 /* Notes are MIDI numbers (72 = C5). base: where the climb over the answers starts. main, alt, spark: recorded notes
-   as [clip, pitch]. low: the lowest note the music may use. music: tunes as [seconds per step, voice, steps], where
+   as [clip, pitch]. music: tunes as [seconds per step, voice, steps], where
    "_" is a rest and "+" joins notes that sound together. */
-const WOOD = { name: 'Warm wood', base: 60, taps: ['tap1', 'tap2', 'tap3', 'tap4'], thuds: ['thud1', 'thud2', 'thud3'],
+const HITS = { taps: ['tap1', 'tap2', 'tap3', 'tap4'], thuds: ['thud1', 'thud2', 'thud3'] }; // every set has them
+const WOOD = { base: 60, ...HITS,
   main: [['m48', 48.02], ['m59', 59.02], ['m65', 65], ['m72', 72.05], ['m79', 78.98], ['m89', 88.98]],
   alt: [['b72', 71.96], ['b77', 77.03], ['b84', 83.99]], spark: [['m79', 78.98], ['m89', 88.98]],
   music: [
     [[0.15, 'main', '67 72 76 79 _ 76 79 _ 81 _ 79 76 77 74 71 74 72+64 _ 79 _ 72+76+84'], [0.15, 'main', '48 _ _ _ 55 _ _ _ 53 _ _ _ 55 _ _ _ 48 _ 55 _ 48']],
     [[0.17, 'main', '76 _ 76 77 79 _ 72 _ 81 _ 81 83 84 _ 79 _ 76+84'], [0.17, 'main', '48 _ 55 _ 52 _ 55 _ 53 _ 57 _ 55 _ 55 _ 48+60']],
   ] };
-const TOYS = { name: 'Playful toys', base: 67, taps: ['tap1', 'tap2', 'tap3', 'tap4'], thuds: ['thud1', 'thud2', 'thud3'],
+const TOYS = { base: 67, ...HITS,
   main: [['k65', 65.4], ['k73', 73.1], ['k75', 75.13]], alt: [['x72', 72.12], ['x79', 79.14], ['x84', 84.15], ['x91', 91.16]],
   spark: [['g84', 84.12], ['g91', 91.12]],
   music: [
     [[0.16, 'alt', '72 76 79 _ 84 _ 79 79 81 _ 79 _ _ _ 83 _ 72+76+84'], [0.16, 'main', '60 _ 67 _ 64 _ 67 _ 65 _ 67 _ _ _ 67 _ 60'], [0.16, 'spark', '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 88 91 96']],
     [[0.14, 'alt', '72 76 79 84 83 79 76 79 81 77 74 77 79 _ 71 _ 72 76 79 84 88'], [0.14, 'main', '60 _ 67 _ 64 _ 67 _ 65 _ 69 _ 67 _ 67 _ 60 _ 67 _ 60+72']],
   ] };
-const SYNTH = { name: 'Soft synth', base: 60, taps: ['tap1', 'tap2', 'tap3', 'tap4'], thuds: ['thud1', 'thud2', 'thud3'],
+const SYNTH = { base: 60, ...HITS,
   main: [['f48', 47.99], ['f60', 59.99], ['f68', 67.99], ['f76', 75.99]], alt: [['h72', 72.01], ['h80', 80.03], ['h88', 88.04]],
   spark: [['h80', 80.03], ['h88', 88.04]],
   music: [

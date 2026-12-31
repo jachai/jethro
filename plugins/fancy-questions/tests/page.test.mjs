@@ -219,7 +219,7 @@ test('sounds: no event plays the same variant twice in a row, in any set', () =>
     assert.notEqual(a, b, `${set} ${event}`);
   }
 });
-test('sounds: nothing is opened or played before the first tap', async () => {
+test('sounds: no live audio before the first tap', async () => {
   let opened = 0;
   class Offline { async decodeAudioData() { return { sampleRate: 1, getChannelData: () => [] }; } }
   class Live { constructor() { opened++; } currentTime = 0; createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {} }; } createBufferSource() { return { playbackRate: {}, connect() {}, start() { started++; }, stop() {} }; } }
@@ -229,7 +229,7 @@ test('sounds: nothing is opened or played before the first tap', async () => {
   await pickFirst(p);
   assert.equal(opened, 1); assert.ok(started > 0);
 });
-test('sounds: one set per page, small enough for a phone, every recording credited', () => {
+test('sounds: every set is small enough for a phone, every recording credited', () => {
   const credits = readFileSync(join(root, 'page/sounds/CREDITS.md'), 'utf8');
   for (const set of Object.keys(SOUND_SETS)) {
     const files = readdirSync(join(root, 'page/sounds', set));

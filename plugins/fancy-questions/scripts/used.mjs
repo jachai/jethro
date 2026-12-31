@@ -1,4 +1,4 @@
-// Which picture, sounds and look the last pages got, on this computer, so that a new page gets another at random.
+// Which picture and sounds the last pages got, on this computer, so that a new page gets another at random.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,12 +18,11 @@ export function readUsed() {
   return Array.isArray(rows) ? rows.filter(r => r && typeof r === 'object') : [];
 }
 
-/* fresh: a new page. A rebuild merges into its page's row, and writes nothing when nothing changed. */
+/* fresh: a new page. A rebuild only updates its page's row, in its place, so the newest row stays the last new page. */
 export function remember(entry, fresh) {
-  const rows = readUsed(), old = fresh ? undefined : rows.findLast(r => r.slug === entry.slug);
-  const row = { ...old, ...entry };
-  if (old && JSON.stringify(row) === JSON.stringify(old)) return;
-  const next = [...rows.filter(r => r.slug !== entry.slug), { ...row, at: new Date().toISOString() }].slice(-KEPT);
+  const rows = readUsed(), at = rows.findLastIndex(r => r.slug === entry.slug), merged = { ...rows[at], ...entry };
+  if (!fresh && (at < 0 || JSON.stringify(merged) === JSON.stringify(rows[at]))) return;
+  const next = fresh ? [...rows.filter(r => r.slug !== entry.slug), { ...entry, at: new Date().toISOString() }].slice(-KEPT) : rows.map((r, i) => (i === at ? merged : r));
   const file = recordFile(), draft = `${file}.${process.pid}`;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(draft, JSON.stringify(next, null, 1) + '\n');
