@@ -229,9 +229,9 @@ function blockHTML(q,p){
         <span class="stamp" aria-hidden="true">${o.tone==='discuss'?'To discuss':'Decided'}</span>
       </button>`;}).join('')}
   </div>
-  <p class="then"${thenOf(q)?'':' hidden'}>${thenHTML(q)}</p>
   <div class="extra">
     ${q.options.map((o,i)=>o.picks?picksHTML(q,o,i,a,p):'').join('')}
+    <p class="then"${thenOf(q)?'':' hidden'}>${thenHTML(q)}</p>
     <div class="free"><label for="note-${esc(q.id)}">Your words (optional, saved with your answer)</label><textarea id="note-${esc(q.id)}" data-note data-p="${p}" placeholder="${esc(q.notePrompt||PAGE.notePrompt||'Anything we should know')}">${esc(a.note||'')}</textarea></div>
   </div></div>`;
 }

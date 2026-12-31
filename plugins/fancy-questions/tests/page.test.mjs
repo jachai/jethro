@@ -297,6 +297,12 @@ test('the ending names what the picked options start, and no day unless a date w
   assert.equal(p.T.hearBackText('2027-01-05', '2027-01-05'), 'You hear back from Sam by Tuesday, January 5.');
   assert.equal(p.T.hearBackText('2027-01-05', '2027-01-06'), 'Sam will be in touch.');
 });
+test('the "Then" line opens below the tick boxes, so a tick never moves the next box under the finger', async () => {
+  const p = await run();
+  p.T.go(1); p.T.go(2);
+  const part = p.made.flatMap(e => e.innerHTML.split('class="part"')).find(h => h.includes('data-for='));
+  assert.ok(part.indexOf('class="then"') > part.lastIndexOf('data-for='));
+});
 test('answers that do not reach the author: the ending promises nothing', async () => {
   const p = await run({ db: 'refuse' });
   await pickFirst(p); p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1); await new Promise(r => setTimeout(r, 10));
