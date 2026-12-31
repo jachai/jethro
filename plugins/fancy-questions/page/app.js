@@ -307,7 +307,7 @@ function flyIn(from){
   ], {duration:FLIGHT_MS, fill:'both'});
   return new Promise(done=>setTimeout(()=>{
     if(flyer!==mine){ done(); return; } // the band was drawn again on the way: the piece already stands there
-    flyer.remove(); flyer=null; piece.style.visibility=''; piece.classList.add('fresh');
+    flyer.remove(); flyer=null; piece.style.visibility='';
     const ring=document.createElement('span'); ring.className='ring'; ring.style.left=middleX+'px'; ring.style.top=middleY+'px'; document.body.appendChild(ring); setTimeout(()=>ring.remove(),650);
     const count=$('scenecount'); count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
     done();
@@ -440,11 +440,11 @@ function milestoneText(kind, n, total){ return kind==='done' ? `${n} of ${total}
 const celebrations=[], seenMs=new Set();
 let msT;
 /* small: the sound of a pick that finishes nothing. */
-function afterPick(wasDone, before, card, from, small, then){
+function afterPick(wasDone, before, card, from, small, name, then){
   const after=answered(), kind=celebrateKind(wasDone, isDone(card), after, TOTAL), ms=milestoneAt(before, after, TOTAL), newMs=ms&&!seenMs.has(ms), news=newMs?milestoneText(ms, after, TOTAL):`${after} of ${TOTAL} answered`;
   const sound=kind==='final' ? 'final' : ms==='half'&&newMs ? 'half' : kind ? 'decided' : small;
-  /* The one announcement of an answer: the count, the new piece and what happens now. */
-  $('scenesay').textContent=(small==='piece'?`${news}. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture. `:'')+(then?`Then: ${then}`:'');
+  /* The one announcement of an answer: the count with a new piece, else the changed choice; then what happens now, if the option says so. */
+  $('scenesay').textContent=(small==='piece'?`${news}. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture. `:`${name}. `)+(then?`Then: ${then}`:'');
   /* With a flight the tap sounds now and the answer's sound comes with the landing, unless the reader moved on. */
   if(landing){ const at=idx; playSound('pick'); landing.then(()=>{ if(idx===at) playSound(sound); }); landing=null; } else playSound(sound);
   if(kind){ celebrations.push(kind);
@@ -576,7 +576,7 @@ function pick(i,p,ticked){
   const btn=el.querySelectorAll('.opt')[i];
   paintDecision(el,q); persistLocal(); pickedOption=btn; paintProgress(); pickedOption=null; refreshNext(); save(q.id);
   if(btn && !reduced()){ btn.classList.remove('just'); void btn.offsetWidth; btn.classList.add('just'); setTimeout(()=>btn.classList.remove('just'),600); }
-  afterPick(wasDone, before, card, btn, partWasDone?small:'piece', thenOf(q));
+  afterPick(wasDone, before, card, btn, partWasDone?small:'piece', o.name, thenOf(q));
 }
 function countGroup(d){ const n=d.querySelectorAll('[data-pick]:checked').length, t=d.querySelectorAll('[data-pick]').length, cnt=d.querySelector('.cnt'); if(cnt){ cnt.textContent=(n?n+' on · ':'')+t; cnt.classList.toggle('on',!!n); } }
 function picksChanged(pe,p,i,ticked){
