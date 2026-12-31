@@ -93,7 +93,7 @@ puts "Then:" in front). Put it last.
 ## Limits
 
 - At most 40 cards per page (`qw build` refuses more: split into rounds).
-- Page over 150 KB builds with a warning (usually a large `data:image`).
+- Page over 150 KB without its sounds builds with a warning (usually a large `data:image`).
 
 ## Saved answer (what `collect` reads)
 
@@ -109,9 +109,10 @@ Doc id = the reader's user id, collection `visits`, apart from the answers:
 reader). A reader who may not save answers leaves no record and sees no message about it. One line at the foot of
 the page tells the reader what is noted.
 
-## Round picture
+## Round picture and sounds
 
-`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and writes `{picture, slug, audience, at}` to
-`<dir>/round-picture.json`. A rebuild of the same slug keeps it. A new slug never gets the picture of the newest
-data dir next to it, of the newest one for the same `audience`, or of `lastRound.picture`; of the rest it takes the one
-used longest ago.
+`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and one of the sound sets in `page/sounds.mjs` (`wood`,
+`toys`, `synth`) at random, and writes `{slug, audience, picture, sounds, theme, at}` to `<dir>/round-picture.json`. A
+rebuild of the same slug keeps both. A new page never gets what the last page on this computer had; while others are
+left, it also avoids this `audience`'s last ones and `lastRound.picture`. The last 50 pages are in `used.json` in
+the plugin's data folder. There is nothing to choose and nothing to ask the user.

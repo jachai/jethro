@@ -52,9 +52,8 @@ Data dir: `walkthrough/<slug>/` in the current project unless the user names one
 5. **Build.** `qw build <dir>`. Fix every numbered error in the DATA (never the template) and rebuild until it
    prints `built ... · N KB · ...`. Warnings: fix "no visual"; a size warning over 150 KB usually means a big
    data:image, so link it or shrink it. The build also picks the round's picture (night sky, skyline, garden or
-   sea; each answer adds one piece) and keeps the pick in `<dir>/round-picture.json`. Leave that file alone: it is
-   how the next round gets another picture. Keep this round's data dir next to the earlier ones, or set
-   `lastRound.picture` when the last round's dir is elsewhere.
+   sea; each answer adds one piece) and its sounds, at random and never the last page's. Never ask the user about
+   them. A rebuild keeps them through `<dir>/round-picture.json`: leave that file alone.
    Then run `qw ending <dir>` and **show the sender the surprise picture** before the page goes out: open
    `ending-preview.html` for them or send it, with its alt text, and redraw it if they don't like it. The ending
    note needs no approval.

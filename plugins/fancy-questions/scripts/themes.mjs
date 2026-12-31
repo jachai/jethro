@@ -1,6 +1,6 @@
 // A page's theme: its colours, its background drawing, the readability check and the choice of one unlike the last pages'.
 import { DESIGNS, makeTheme } from '../page/themes.mjs';
-import { pickRandom } from './choices.mjs';
+import { pickRandom } from './used.mjs';
 import { checkDrawing } from './lint.mjs';
 
 export const ART_KINDS = ['hills', 'waves', 'shapes', 'lines', 'rays', 'dots', 'tiles', 'leaves', 'sky', 'grid', 'pattern', 'papercut', 'scene'];
@@ -97,7 +97,7 @@ export const themeEntry = theme => ({ name: theme.name, kind: theme.kind, accent
 function randomTheme(recent) {
   let readable;
   for (let i = 0; i < 300; i++) {
-    const chosen = { design: pickRandom(Object.keys(DESIGNS)), seed: 1 + Math.floor(Math.random() * MAX_SEED) };
+    const chosen = { design: pickRandom(Object.keys(DESIGNS), []), seed: 1 + Math.floor(Math.random() * MAX_SEED) };
     const theme = makeTheme(chosen.design, chosen.seed), errors = [];
     checkColours(theme, 'theme', (_, message) => errors.push(message));
     if (errors.length) continue;

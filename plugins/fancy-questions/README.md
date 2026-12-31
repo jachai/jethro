@@ -36,6 +36,8 @@ While the jethro repo is private, the clone uses your own git credentials: run `
 - Each page has its own colours and background, light and dark, drawn for its subject and never close to the last few.
 - The last screen has a few true, kind facts, a small surprise drawn for that page, what starts now, and when they
   hear back.
+- Short sounds follow each step, from one of three sets (wood, toys, synth), with a mute button. All recordings are
+  CC0: `page/sounds/CREDITS.md`.
 - All motion and sound stay off under reduced motion.
 
 The CLI works on its own too (Node 20+, no dependencies):
@@ -51,7 +53,7 @@ bin/qw ending walkthrough/my-round  # preview of the surprise picture and the en
 - Data contract: `skills/build/reference/schema.md` (enforced by `scripts/lint.mjs`).
 - Visual kinds with one example each: `skills/build/reference/visuals.md`.
 - Examples: `skills/build/examples/minimal` (2 cards) and `synthetic-30` (30 cards, every visual kind).
-- Limits: 40 cards per page (split into rounds), 150 KB page warning.
+- Limits: 40 cards per page (split into rounds), a warning when a page is over 150 KB without its sounds.
 
 ## Develop
 
