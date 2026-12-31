@@ -35,6 +35,8 @@ While the jethro repo is private, the clone uses your own git credentials: run `
 - Each round has its own picture (night sky, skyline, garden, sea). Every answer adds a piece.
 - The last screen has a few true, kind facts, a small surprise drawn for that page, what starts now, and when they
   hear back.
+- Short sounds follow each step, from one of three sets (wood, toys, synth), with a mute button. All recordings are
+  CC0: `page/sounds/CREDITS.md`.
 - All motion and sound stay off under reduced motion.
 
 The CLI works on its own too (Node 20+, no dependencies):

@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { join } from 'node:path';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { build } from '../scripts/qw.mjs';
 import { load, check } from '../scripts/lint.mjs';
+import { SOUND_EVENTS, SOUND_SETS, soundPlan } from '../page/sounds.mjs';
 const root = new URL('..', import.meta.url).pathname;
 const { app } = build(join(root, 'skills/build/examples/minimal'));
 
@@ -24,7 +25,7 @@ function el() {
 // db: {mode: 'null' | 'listenerError' | 'refuse' | 'ok'}; can: true|false|null
 // reduce: prefers-reduced-motion (true by default, so motion tests opt in); sound: the remembered 'qw-sound-v1' value
 // visit: what the store already holds under visits/u_test
-async function run({ appSrc = app, db = 'ok', visit = null, now = null, can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
+async function run({ appSrc = app, db = 'ok', visit = null, now = null, can = null, stored = null, docs = [], reduce = true, sound = null, audio = {} } = {}) {
   const els = {}, handlers = {}, writes = [], clip = [], ls = {}, made = [];
   const document = {
     getElementById: id => (els[id] ||= el()), createElement: () => {
@@ -45,6 +46,7 @@ async function run({ appSrc = app, db = 'ok', visit = null, now = null, can = nu
   const user = { id: async () => 'u_test', can: async () => can, profiles: async () => ({}) };
   const T = {};
   const ctx = {
+    ...audio,
     document, window: { scrollTo() {} }, navigator: { clipboard: { writeText: async t => { clip.push(t); } } },
     localStorage: { getItem: k => (k === 'qw-sound-v1' ? sound : stored && /answers/.test(k) ? JSON.stringify(stored) : null), setItem: (k, v) => { ls[k] = v; } }, matchMedia: () => ({ matches: reduce }),
     requestAnimationFrame: f => f(), performance: { now: () => 0 }, setTimeout: (f, ms) => setTimeout(f, ms === 1200 ? 0 : ms), clearTimeout, console: { warn() {} }, ...(now && { Date: now }),
@@ -182,12 +184,13 @@ test('shellPlan: n shells launched one after another, bursting inside the top ha
   });
   assert.ok(s[5].at + s[5].rise < 2600, 'the last shell bursts within about 2.6 s');
 });
-test('sound: a pop for a card, the fireworks for the last one', async () => {
+test('sound: each step has its own, the ending music once', async () => {
   const p = await run({ reduce: false });
   await pickFirst(p);
   p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1);
   assert.deepEqual([...p.T.celebrations], ['card', 'final']);
-  assert.deepEqual([...p.T.sounds], ['card', 'final']);
+  p.T.go(3); p.T.go(2); p.T.go(3);
+  assert.deepEqual([...p.T.sounds], ['next', 'decided', 'last', 'piece', 'final', 'reveal', 'music', 'compliment', 'back', 'next']);
 });
 test('mute: the button silences the next answers and is remembered in this browser', async () => {
   const p = await run({ reduce: false });
@@ -197,7 +200,7 @@ test('mute: the button silences the next answers and is remembered in this brows
   await pickFirst(p);
   assert.deepEqual([...p.T.celebrations], ['card'], 'still celebrates'); assert.equal(p.T.sounds.length, 0, 'but silently');
   p.T.toggleSound();
-  assert.equal(p.ls['qw-sound-v1'], 'on'); assert.deepEqual([...p.T.sounds], ['preview'], 'turning it on plays one pop');
+  assert.equal(p.ls['qw-sound-v1'], 'on'); assert.deepEqual([...p.T.sounds], ['pick'], 'turning it on plays one tap');
   const again = await run({ reduce: false, sound: 'off' });
   assert.equal(again.T.muted(), true, 'muted on the next visit');
   await pickFirst(again); assert.equal(again.T.sounds.length, 0);
@@ -206,6 +209,34 @@ test('reduced motion: no fireworks sound, even with sound on', async () => {
   const p = await run({ reduce: true });
   await pickFirst(p);
   assert.deepEqual([...p.T.celebrations], ['card']); assert.equal(p.T.sounds.length, 0);
+});
+
+// v0.4.0: recorded sound sets
+test('sounds: no event plays the same variant twice in a row, in any set', () => {
+  for (const set of Object.keys(SOUND_SETS)) for (const event of SOUND_EVENTS) {
+    const last = {}, random = () => 0.5; // a die that always falls the same way
+    const [a, b] = [1, 2].map(() => soundPlan(set, event, 0.4, last, random).hits.map(h => [h.clip, h.at, h.rate].join()).join(' '));
+    assert.notEqual(a, b, `${set} ${event}`);
+  }
+});
+test('sounds: nothing is opened or played before the first tap', async () => {
+  let opened = 0;
+  class Offline { async decodeAudioData() { return { sampleRate: 1, getChannelData: () => [] }; } }
+  class Live { constructor() { opened++; } currentTime = 0; createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {} }; } createBufferSource() { return { playbackRate: {}, connect() {}, start() { started++; }, stop() {} }; } }
+  let started = 0;
+  const p = await run({ reduce: false, audio: { AudioContext: Live, OfflineAudioContext: Offline, atob, Uint8Array } });
+  assert.equal(opened, 0);
+  await pickFirst(p);
+  assert.equal(opened, 1); assert.ok(started > 0);
+});
+test('sounds: one set per page, small enough for a phone, every recording credited', () => {
+  const credits = readFileSync(join(root, 'page/sounds/CREDITS.md'), 'utf8');
+  for (const set of Object.keys(SOUND_SETS)) {
+    const files = readdirSync(join(root, 'page/sounds', set));
+    files.forEach(f => assert.ok(credits.includes(`${set}/${f}`), `${set}/${f}`));
+    assert.ok(files.reduce((n, f) => n + statSync(join(root, 'page/sounds', set, f)).size, 0) * 4 / 3 < 150_000, set);
+  }
+  assert.ok(Buffer.byteLength(app) < 300_000);
 });
 
 // phone layout (390px)

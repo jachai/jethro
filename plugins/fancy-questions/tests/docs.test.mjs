@@ -28,7 +28,7 @@ test('minimal builds clean; synthetic-30, written before 0.4.0, still builds and
     assert.deepEqual(r.errors, [], d); assert.equal(r.warnings.length, warned.length, d);
     warned.forEach((w, i) => assert.match(r.warnings[i], w));
     assert.equal(r.data.cards.length, n, d);
-    assert.ok(Buffer.byteLength(r.html) < 150 * 1024, d);
+    assert.ok(Buffer.byteLength(r.html) - JSON.stringify(r.data.sounds).length < 150 * 1024, d);
   }
 });
 const skill = n => readFileSync(join(root, 'skills', n, 'SKILL.md'), 'utf8');

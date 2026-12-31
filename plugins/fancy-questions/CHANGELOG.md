@@ -13,6 +13,10 @@
 - The page notes, in its own `visits` collection, when each reader first and last opened it and the furthest card
   they reached; a line at the foot of the page says so. Not an answer, and silent for a reader who may not write.
   Collect reports it.
+- Sounds are recordings now, in three sets (warm wood, playful toys, soft synth), one per page, picked like the round's
+  picture. Each step of the page has its own short sound with several variants, never the same one twice in a row,
+  and they climb a scale as answers go on; the last screen plays a few seconds of music. They are inside the page
+  (about 100 KB). All CC0, listed in `page/sounds/CREDITS.md`. The firework whistles and bangs are gone.
 - Fixed: a note typed just before Next (within 0.6 s) was lost, or saved on the next question.
 - Older data still builds; missing `then` lines and `ending.picture` are warnings. Published pages and saved answers
   are not touched.

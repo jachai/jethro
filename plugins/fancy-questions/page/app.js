@@ -6,6 +6,7 @@ const PAGE = DATA.page, Q = DATA.cards, SECTIONS = PAGE.sections, TOTAL = Q.leng
 const parts = q => [q].concat(q.parts || []);
 const ALLQ = Q.flatMap(parts);
 /*QW_PICTURES*/
+/*QW_SOUNDS*/
 
 /* ---------- state ---------- */
 const answers = {}, pending = {};
@@ -381,11 +382,13 @@ function milestoneAt(before, after, total){
 function milestoneText(kind, n, total){ return kind==='done' ? `${n} of ${total}, all done` : `${n} of ${total}, ${n*2===total?'halfway there':'past halfway'}`; }
 const celebrations=[], seenMs=new Set();
 let msT;
-function afterPick(wasDone, before, card, from){
+/* small: the sound of a pick that finishes nothing. */
+function afterPick(wasDone, before, card, from, small){
   const after=answered(), kind=celebrateKind(wasDone, isDone(card), after, TOTAL), ms=milestoneAt(before, after, TOTAL);
+  playSound(kind==='final' ? 'final' : ms==='half'&&!seenMs.has(ms) ? 'half' : kind ? 'decided' : small);
   if(kind){ celebrations.push(kind);
     if(!reduced()){ const W=window.innerWidth||800, H=window.innerHeight||600, shells=kind==='final'?shellPlan(SHELLS, W, H, Math.random):[];
-      confetti(kind==='final'?220:70, kind==='final'?null:from, shells); playSound(kind, shells); } }
+      confetti(kind==='final'?220:70, kind==='final'?null:from, shells); } }
   if(ms && !seenMs.has(ms)){ seenMs.add(ms); const b=$('milestone'); if(b){ b.textContent=milestoneText(ms, after, TOTAL); b.className='milestone show '+ms; clearTimeout(msT); msT=setTimeout(()=>{ b.className='milestone'; }, ms==='done'?3200:2400); } }
   const tr=fill.parentNode; if(kind && tr && !reduced()){ tr.classList.remove('bump'); void tr.offsetWidth; tr.classList.add('bump'); }
 }
@@ -436,41 +439,26 @@ function burst(b, t, into){
     into.push({spark:true, x:b.x, y:b.ty, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, s:i%9===0?2.6:2, c:i%9===0?'#fff':b.c, t0:t, life:1300+Math.random()*500}); }
 }
 
-/* ---------- sound: a pop for each answered card, a whistle and a bang per shell on the last one ----------
-   Made in the browser (WebAudio, no files). Only after the reader's own tap, never under reduced motion, and a
-   mute button in the top bar that this browser remembers. */
-const SND='qw-sound-v1', sounds=[];
+/* ---------- sound: the engine and its sets are in sounds.mjs ----------
+   Only after the reader's own tap, never in a hidden tab or under reduced motion, one event at a time, and a mute
+   button in the top bar that this browser remembers. */
+const SND='qw-sound-v1', sounds=[], heard=new Set(), player=soundPlayer(DATA.sounds);
 let muted=false; try{ muted=localStorage.getItem(SND)==='off'; }catch(e){}
-let ac=null;
-function audio(){ if(ac) return ac; const A=globalThis.AudioContext||globalThis.webkitAudioContext; if(!A) return null; try{ ac=new A(); }catch(e){ ac=null; } return ac; }
-function noise(c, dur){ const len=Math.max(1,Math.floor(c.sampleRate*dur)), b=c.createBuffer(1,len,c.sampleRate), d=b.getChannelData(0);
-  for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2); const s=c.createBufferSource(); s.buffer=b; return s; }
-function sPop(c, t, vol){
-  const o=c.createOscillator(), g=c.createGain(); o.type='triangle'; o.frequency.setValueAtTime(950,t); o.frequency.exponentialRampToValueAtTime(170,t+0.13);
-  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+0.006); g.gain.exponentialRampToValueAtTime(0.0001,t+0.17);
-  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+0.2);
-  const n=noise(c,0.07), f=c.createBiquadFilter(), ng=c.createGain(); f.type='bandpass'; f.frequency.value=2600; ng.gain.value=vol*0.7;
-  n.connect(f); f.connect(ng); ng.connect(c.destination); n.start(t);
+if(!muted && !reduced()) player.load();
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) player.stop(); });
+function playSound(...events){
+  if(muted || reduced() || document.hidden) return; sounds.push(...events);
+  try{ player.play(events, ALLQ.filter(done1).length/ALLQ.length); }catch(e){ console.warn('sound', e); }
 }
-function sWhistle(c, t, dur){
-  const o=c.createOscillator(), g=c.createGain(); o.type='sine'; o.frequency.setValueAtTime(650,t); o.frequency.exponentialRampToValueAtTime(2300,t+dur);
-  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(0.045,t+0.06); g.gain.setValueAtTime(0.045,t+Math.max(0.07,dur-0.06)); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+dur+0.02);
-}
-function sBang(c, t, vol){
-  const n=noise(c,1.1), f=c.createBiquadFilter(), g=c.createGain(); f.type='lowpass'; f.frequency.setValueAtTime(3200,t); f.frequency.exponentialRampToValueAtTime(260,t+0.9);
-  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.0001,t+1.05); n.connect(f); f.connect(g); g.connect(c.destination); n.start(t);
-}
-function playSound(kind, shells){
-  if(muted || reduced()) return; sounds.push(kind); const c=audio(); if(!c) return;
-  try{ if(c.state==='suspended') c.resume(); const t=c.currentTime+0.02;
-    if(kind!=='final') sPop(c, t, 0.22);
-    else { sPop(c, t, 0.22); (shells||[]).forEach(s=>{ sWhistle(c, t+s.at/1000, s.rise/1000); sBang(c, t+(s.at+s.rise)/1000, 0.4); }); }
-  }catch(e){ console.warn('sound', e); }
+/* True the first time only: some sounds would tire on a second hearing. */
+function firstTime(id){ return !heard.has(id) && !!heard.add(id); }
+function stepSound(n, dir){
+  if(n===TOTAL+1 && answered()===TOTAL && firstTime('ending')) playSound(...((PAGE.ending||{}).picture?['reveal']:[]), 'music', 'compliment');
+  else playSound(dir<0 ? 'back' : n===TOTAL && TOTAL>1 && !isDone(Q[n-1]) && firstTime('last') ? 'last' : 'next');
 }
 function paintSound(){ const b=$('snd'); if(!b) return; b.classList.toggle('muted', muted); b.setAttribute('aria-pressed', String(!muted));
   b.setAttribute('aria-label', muted?'Sound off. Turn sound on':'Sound on. Mute'); b.title=muted?'Sound off':'Sound on'; }
-function toggleSound(){ muted=!muted; try{ localStorage.setItem(SND, muted?'off':'on'); }catch(e){} paintSound(); toast(muted?'Sound off':'Sound on'); if(!muted) playSound('preview'); }
+function toggleSound(){ muted=!muted; try{ localStorage.setItem(SND, muted?'off':'on'); }catch(e){} paintSound(); toast(muted?'Sound off':'Sound on'); if(muted) player.stop(); else playSound('pick'); }
 { const b=$('snd'); if(b){ paintSound(); b.addEventListener('click', toggleSound); } }
 
 /* ---------- interaction ---------- */
@@ -481,16 +469,16 @@ function wire(el){
   el.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>pick(+b.dataset.opt,+b.dataset.p)));
   el.querySelectorAll('[data-note]').forEach(note=>note.addEventListener('input',()=>noteTyped(note,+note.dataset.p)));
   el.querySelectorAll('.part').forEach(pe=>{ const p=+pe.dataset.part;
-    pe.querySelectorAll('[data-pick]').forEach(c=>c.addEventListener('change',()=>picksChanged(pe,p,+c.dataset.pick))); });
+    pe.querySelectorAll('[data-pick]').forEach(c=>c.addEventListener('change',()=>picksChanged(pe,p,+c.dataset.pick,c.checked))); });
   const nx=el.querySelector('#next'); if(nx) nx.addEventListener('click',next);
   const ur=el.querySelector('#urgent'); if(ur) ur.addEventListener('click',()=>{ mode='urgent'; go(Q.findIndex(q=>q.urgent&&!isDone(q))+1); });
 }
 /* A note is saved 600 ms after the last key. It belongs to the question it was typed under, so leaving the card or
    the page saves it first. */
 let noteTimer=0; const drafts=new Map();
-function noteTyped(note,p){ const q=partQ(p); drafts.set(q.id,()=>saveNote(note.value.trim(),q,p)); clearTimeout(noteTimer); noteTimer=setTimeout(flushNotes,600); }
+function noteTyped(note,p){ const q=partQ(p); drafts.set(q.id,()=>saveNote(note.value.trim(),q,p)); clearTimeout(noteTimer); noteTimer=setTimeout(()=>{ flushNotes(); if(note.value.trim() && firstTime('note '+q.id)) playSound('note'); },600); }
 function flushNotes(){ clearTimeout(noteTimer); const due=[...drafts.values()]; drafts.clear(); due.forEach(f=>f()); }
-function go(n){ if(n<0||n>TOTAL+1) return; const dir=n<idx?-1:1; tick(); flushNotes(); idx=n; render(dir); }
+function go(n){ if(n<0||n>TOTAL+1) return; const dir=n<idx?-1:1; tick(); flushNotes(); idx=n; render(dir); stepSound(n, dir); }
 function next(){
   const q=Q[idx-1];
   if(q && anyDone(q) && !isDone(q)){
@@ -508,16 +496,17 @@ function refreshNext(){ const q=Q[idx-1], nx=stage.querySelector('.screen:not(.l
 function markSel(el,i){ el.querySelectorAll('.opt').forEach((b,j)=>{const on=j===i; b.classList.toggle('sel',on); b.setAttribute('aria-checked',on);}); }
 function setPickMsg(el,i,q){ const d=el.querySelector(`.extra [data-for="${i}"] .pickmsg`); if(!d) return; const o=q.options[i], n=el.querySelectorAll(`[data-pick="${i}"]:checked`).length, short=pending[q.id]===i&&n<o.picks.min;
   d.classList.toggle('warn',short); d.textContent= short?`Tick at least ${o.picks.min} to save this answer.`:(o.picks.hint||''); }
-function pick(i,p){
+/* ticked: the pick came from a tick box. */
+function pick(i,p,ticked){
   p=p||0; const q=partQ(p); if(!q) return; const o=q.options[i]; if(!o) return; const el=partEl(p);
-  const card=Q[idx-1], wasDone=isDone(card), before=answered();
+  const card=Q[idx-1], wasDone=isDone(card), before=answered(), partWasDone=done1(q), small=ticked?'tick':'pick';
   markSel(el,i);
   el.querySelectorAll('.extra [data-for]').forEach(d=>{ const k=+d.dataset.for; d.hidden = !(k===i || (q.options[k].picks||{}).always); });
   el.querySelectorAll('[data-pick]').forEach(c=>{ if(+c.dataset.pick!==i) c.checked=false; });
   el.querySelectorAll('.units details').forEach(countGroup);
   const prev=answers[q.id]||{};
   const keep = o.picks ? [...el.querySelectorAll(`[data-pick="${i}"]:checked`)].map(c=>c.value) : [];
-  if(o.picks && keep.length<o.picks.min){ pending[q.id]=i; setPickMsg(el,i,q); if(prev.optionId) unpick(q,p,true); refreshNext(); return; }
+  if(o.picks && keep.length<o.picks.min){ pending[q.id]=i; setPickMsg(el,i,q); if(prev.optionId) unpick(q,p,true); refreshNext(); playSound(small); return; }
   delete pending[q.id];
   answers[q.id]=Object.assign(base(q,p), {optionId:o.id, choice:o.tone, label:o.name, picks:keep, note:prev.note||'', by:meId||prev.by||'', at:new Date().toISOString()});
   if(!clock.ids.includes(q.id)) clock.ids.push(q.id);
@@ -526,20 +515,21 @@ function pick(i,p){
   paintDecision(el,q); persistLocal(); updateBar(); refreshNext(); save(q.id);
   const btn=el.querySelectorAll('.opt')[i];
   if(btn && !reduced()){ btn.classList.remove('just'); void btn.offsetWidth; btn.classList.add('just'); setTimeout(()=>btn.classList.remove('just'),600); }
-  afterPick(wasDone, before, card, btn);
+  afterPick(wasDone, before, card, btn, partWasDone?small:'piece');
 }
 function countGroup(d){ const n=d.querySelectorAll('[data-pick]:checked').length, t=d.querySelectorAll('[data-pick]').length, cnt=d.querySelector('.cnt'); if(cnt){ cnt.textContent=(n?n+' on · ':'')+t; cnt.classList.toggle('on',!!n); } }
-function picksChanged(pe,p,i){
+function picksChanged(pe,p,i,ticked){
   const q=partQ(p); if(!q) return; const o=q.options[i];
   pe.querySelectorAll('.units details').forEach(countGroup);
   const on=[...pe.querySelectorAll(`[data-pick="${i}"]:checked`)].map(c=>c.value), a=answers[q.id]||{};
   const mine = a.optionId===o.id || pending[q.id]===i;
-  if(!mine){ if(on.length) pick(i,p); return; }
+  if(!mine){ if(on.length) pick(i,p,true); return; }
+  if(pending[q.id]===i && on.length>=o.picks.min){ pick(i,p,true); return; }
+  playSound(ticked?'tick':'untick');
   if(on.length<o.picks.min){
     if(o.picks.always && !on.length){ delete pending[q.id]; markSel(pe,-1); unpick(q,p,false); setPickMsg(pe,i,q); return; }
     pending[q.id]=i; setPickMsg(pe,i,q); if(a.optionId) unpick(q,p,true); refreshNext(); return;
   }
-  if(pending[q.id]===i){ pick(i,p); return; }
   a.picks=on; a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); setPickMsg(pe,i,q);
 }
 async function unpick(q,p,keepSel){

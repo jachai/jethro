@@ -88,9 +88,10 @@ Doc id = the reader's user id, collection `visits`, apart from the answers:
 reader). A reader who may not save answers leaves no record and sees no message about it. One line at the foot of
 the page tells the reader what is noted.
 
-## Round picture
+## Round picture and sounds
 
-`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and writes `{picture, slug, audience, at}` to
+`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and writes `{picture, sounds, slug, audience, at}` to
 `<dir>/round-picture.json`. A rebuild of the same slug keeps it. A new slug never gets the picture of the newest
 data dir next to it, of the newest one for the same `audience`, or of `lastRound.picture`; of the rest it takes the one
-used longest ago.
+used longest ago. `sounds` is one of the sets in `page/sounds.mjs` (`wood`, `toys`, `synth`), picked the same way;
+it falls back to a recent set when no other is left.
