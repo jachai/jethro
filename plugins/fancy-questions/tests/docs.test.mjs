@@ -21,10 +21,12 @@ test('every example in visuals.md passes lint', () => {
   });
 });
 import { build } from '../scripts/qw.mjs';
-test('minimal and synthetic-30 build clean under 150 KB', () => {
-  for (const [d, n] of [['minimal', 2], ['synthetic-30', 30]]) {
+test('minimal builds clean; synthetic-30, written before 0.4.0, still builds and is only told about the new fields', () => {
+  const newFields = [/no ending\.picture/, /option\(s\) have no then line/];
+  for (const [d, n, warned] of [['minimal', 2, []], ['synthetic-30', 30, newFields]]) {
     const r = build(join(root, 'skills/build/examples', d));
-    assert.deepEqual(r.errors, [], d); assert.deepEqual(r.warnings, [], d);
+    assert.deepEqual(r.errors, [], d); assert.equal(r.warnings.length, warned.length, d);
+    warned.forEach((w, i) => assert.match(r.warnings[i], w));
     assert.equal(r.data.cards.length, n, d);
     assert.ok(Buffer.byteLength(r.html) < 150 * 1024, d);
   }

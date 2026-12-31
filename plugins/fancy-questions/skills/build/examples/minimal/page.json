@@ -8,5 +8,9 @@
   "sections": [{"id": "money", "label": "Money"}, {"id": "ops", "label": "Operations"}],
   "lastRound": {"url": "https://claude.ai/artifact/example", "label": "last round (Nov 9)", "decided": 5, "decidedLabel": "built"},
   "stats": [{"value": 5, "what": "answers built", "how": "from your Nov 9 picks"}],
-  "minutesPerCard": 0.75
+  "minutesPerCard": 0.75,
+  "ending": {
+    "starts": "Your answers go into the billing and crew rules.",
+    "picture": {"alt": "A dachshund in a small red hat proudly delivers an invoice.", "svg": "<svg viewBox=\"0 0 320 180\"><path d=\"M0 150H320\" stroke=\"var(--muted)\" stroke-width=\"3\"/><g class=\"wiggle\"><ellipse cx=\"150\" cy=\"96\" rx=\"62\" ry=\"36\" fill=\"var(--accent)\"/><circle cx=\"222\" cy=\"76\" r=\"22\" fill=\"var(--accent)\"/><path d=\"M214 50q8-16 18 0z\" fill=\"var(--no)\"/><path d=\"M92 90q-34-8-30-34\" fill=\"none\" stroke=\"var(--accent)\" stroke-width=\"8\"/></g><circle class=\"blink\" cx=\"230\" cy=\"72\" r=\"4\" fill=\"var(--surface)\"/><path d=\"M112 126v22M138 130v18M168 130v18M192 126v22\" stroke=\"var(--accent)\" stroke-width=\"9\"/><rect x=\"236\" y=\"92\" width=\"44\" height=\"30\" rx=\"3\" fill=\"var(--surface)\" stroke=\"var(--discuss)\" stroke-width=\"3\"/><path d=\"M236 94l22 16 22-16\" fill=\"none\" stroke=\"var(--discuss)\" stroke-width=\"3\"/></svg>"}
+  }
 }

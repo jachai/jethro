@@ -9,8 +9,8 @@
     "facts": [{"text": "The 8-day case is made up for the example.", "verified": false}],
     "visual": {"kind": "bars", "rows": [{"label": "Today", "value": 0, "text": "$0", "tone": "no"}, {"label": "Recommended", "value": 25, "text": "$25", "tone": "yes"}]},
     "options": [
-      {"id": "grace", "tone": "yes", "recommended": true, "name": "Yes, after 5 days", "sub": "The fee starts on day 6.", "impact": "<b>Customer</b> pays $25 when late."},
-      {"id": "no", "tone": "no", "name": "No fee", "sub": "Keep today's reminder email."},
+      {"id": "grace", "tone": "yes", "recommended": true, "name": "Yes, after 5 days", "sub": "The fee starts on day 6.", "then": "the late fee goes into the billing rules.", "impact": "<b>Customer</b> pays $25 when late."},
+      {"id": "no", "tone": "no", "name": "No fee", "sub": "Keep today's reminder email.", "then": "the billing rules stay without a late fee."},
       {"tone": "discuss"}
     ]
   }

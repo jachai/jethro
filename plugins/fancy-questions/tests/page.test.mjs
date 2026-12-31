@@ -23,7 +23,8 @@ function el() {
 
 // db: {mode: 'null' | 'listenerError' | 'refuse' | 'ok'}; can: true|false|null
 // reduce: prefers-reduced-motion (true by default, so motion tests opt in); sound: the remembered 'qw-sound-v1' value
-async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
+// visit: what the store already holds under visits/u_test
+async function run({ appSrc = app, db = 'ok', visit = null, now = null, can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
   const els = {}, handlers = {}, writes = [], clip = [], ls = {}, made = [];
   const document = {
     getElementById: id => (els[id] ||= el()), createElement: () => {
@@ -38,6 +39,7 @@ async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = 
     doc: path => ({
       set: async r => { if (db === 'refuse') { const e = new Error('no'); e.code = 'invalid_argument'; throw e; } writes.push([path, r]); },
       delete: async () => {},
+      get: async () => ({ exists: !!visit, data: () => visit, metadata: { fromCache: false } }),
     }),
   };
   const user = { id: async () => 'u_test', can: async () => can, profiles: async () => ({}) };
@@ -45,14 +47,14 @@ async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = 
   const ctx = {
     document, window: { scrollTo() {} }, navigator: { clipboard: { writeText: async t => { clip.push(t); } } },
     localStorage: { getItem: k => (k === 'qw-sound-v1' ? sound : stored && /answers/.test(k) ? JSON.stringify(stored) : null), setItem: (k, v) => { ls[k] = v; } }, matchMedia: () => ({ matches: reduce }),
-    requestAnimationFrame: f => f(), performance: { now: () => 0 }, setTimeout, clearTimeout, console: { warn() {} },
+    requestAnimationFrame: f => f(), performance: { now: () => 0 }, setTimeout: (f, ms) => setTimeout(f, ms === 1200 ? 0 : ms), clearTimeout, console: { warn() {} }, ...(now && { Date: now }),
     claude: { use: async n => n === 'db' ? (db === 'null' ? null : store) : n === 'user' ? user : null },
     __QW_TEST__: T,
   };
   ctx.globalThis = ctx;
   vm.runInNewContext(appSrc, ctx);
   await new Promise(r => setTimeout(r, 20));
-  return { els, made, T: T.api, writes, clip, handlers, document, ls,
+  return { els, made, T: T.api, clip, get writes() { return writes.filter(w => w[0].startsWith('answers/')); }, get visits() { return writes.filter(w => w[0].startsWith('visits/')); }, handlers, document, ls,
     banner: () => !els.nosave.hidden, text: () => els.nosavetxt.innerHTML, toast: () => els.toast.textContent, save: () => els.savetxt.textContent,
     click: async () => { handlers.click.forEach(h => h({ target: { closest: () => ({}) }, preventDefault() {} })); await new Promise(r => setTimeout(r, 5)); } };
 }
@@ -262,4 +264,54 @@ test('context: a built page shows a Background block above the question for a ca
   const parentPart = second.split('data-part="1"')[0];
   assert.match(parentPart, /<h2>Which crew gets a job/);
   assert.doesNotMatch(parentPart, /class="ctx"/);
+});
+
+// v0.4.0: the answer does something, the ending, the opened record
+const facts = over => ({ done: 5, total: 5, ms: 130000, estimate: 4, timed: true, away: false, notes: 0, own: 0, talk: 0, ...over });
+test('ending facts: only true and kind ones; a slow, interrupted, untimed or partial round gets another compliment', async () => {
+  const { T } = await run();
+  const said = over => [...T.endingFacts(facts(over))].join(' ');
+  assert.match(said(), /about 2 minutes\. We had guessed 4 minutes\..*All in one go/);
+  assert.equal(said({ ms: 900000, away: true }), '5 open questions now have an answer.', 'slow: no time, no "one go"');
+  assert.equal(said({ timed: false }), '5 open questions now have an answer.', 'answers from another browser were not timed here');
+  assert.equal(said({ done: 3 }), '3 open questions now have an answer.');
+  assert.match(said({ ms: 900000, notes: 2, own: 1, talk: 1 }), /2 notes.*1 question you saw it differently.*All in one go/);
+  assert.equal(T.endingFacts(facts({ notes: 1, own: 1, talk: 1 })).length, 3);
+  assert.equal(said({ done: 0 }), '');
+});
+test('answering time: a long quiet stretch is time away, not answering time', async () => {
+  let t = 1e12; class Clock extends Date { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }
+  const p = await run({ now: Clock });
+  p.T.go(1); t += 20000; p.T.pick(0, 0); t += 3600000; p.T.go(2); t += 20000; p.T.pick(0, 0); p.T.pick(0, 1);
+  const html = p.T.endingHTML();
+  assert.match(html, /Done in under a minute/); assert.doesNotMatch(html, /one go/);
+});
+test('the ending names what the picked options start, and no day unless a date was given and has not passed', async () => {
+  const p = await run();
+  await pickFirst(p);
+  assert.doesNotMatch(p.T.endingHTML(), /What starts now|surprise/, 'not before the last answer');
+  p.T.go(2); p.T.pick(0, 0); p.T.pick(1, 1);
+  const html = p.T.endingHTML();
+  assert.match(html, /class="surprise"/); assert.match(html, /late fee goes into the billing rules/); assert.match(html, /email says &quot;a crew&quot;/); assert.doesNotMatch(html, /names the crew/);
+  assert.match(html, /Sam will be in touch\./);
+  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-05'), 'You hear back from Sam by Tuesday, January 5.');
+  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-06'), 'Sam will be in touch.');
+});
+test('answers that do not reach the author: the ending promises nothing', async () => {
+  const p = await run({ db: 'refuse' });
+  await pickFirst(p); p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1); await new Promise(r => setTimeout(r, 10));
+  assert.match(p.T.endingHTML(), /id="starts" hidden/);
+});
+test('opened record: kept apart from the answers, first opened stays, the furthest card counts', async () => {
+  const p = await run({ visit: { firstOpened: '2026-12-01T08:00:00.000Z', lastOpened: '2026-12-01T08:00:00.000Z', lastCard: 'q-fee', lastCardNumber: 1 } });
+  p.T.go(2); p.T.go(1); await new Promise(r => setTimeout(r, 20));
+  const [path, r] = p.visits.at(-1);
+  assert.equal(path, 'visits/u_test'); assert.equal(r.firstOpened, '2026-12-01T08:00:00.000Z'); assert.ok(r.lastOpened > r.firstOpened);
+  assert.equal(r.lastCard, 'q-route'); assert.equal(r.lastCardNumber, 2);
+  assert.equal(p.writes.length, 0); assert.equal(Object.keys(p.T.state().answers).length, 0);
+});
+test('opened record: a reader who may not write sees no message about it', async () => {
+  const p = await run({ db: 'refuse', can: null });
+  p.T.go(1); await new Promise(r => setTimeout(r, 20));
+  assert.equal(p.visits.length, 0); assert.equal(p.banner(), false); assert.equal(p.toast(), '');
 });

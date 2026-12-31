@@ -55,7 +55,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .save.local .dot{background:var(--muted)}
 @keyframes pulse{50%{opacity:.3}}
 
-main{flex:1;display:flex;justify-content:center;align-items:flex-start;position:relative;max-width:760px;width:100%;margin:0 auto;padding-block:8px 0}
+main{flex:none;display:flex;justify-content:center;align-items:flex-start;position:relative;max-width:760px;width:100%;margin:0 auto;padding-block:8px 0}
 .screen{width:100%;background:var(--surface);border-radius:18px;box-shadow:var(--shadow);padding:28px clamp(18px,4vw,36px) 26px;animation:enter .42s cubic-bezier(.2,.9,.25,1.05) both;transform-origin:50% 100%}
 .screen.leaving{position:absolute;inset:8px 0 auto 0;animation:leave .28s cubic-bezier(.4,0,.8,.4) both;pointer-events:none}
 .screen.leaving.back{animation-name:leaveBack}
@@ -339,6 +339,45 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
 .donecheck circle{fill:var(--yes-soft);stroke:currentColor;stroke-width:2}
 .donecheck path{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;animation:draw .45s ease .45s forwards}
 @keyframes draw{to{stroke-dashoffset:0}}
+/* the decided stamp and its "Then" line */
+.opt .stamp{display:none;position:absolute;right:10px;bottom:-11px;font:800 11.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);border:2px solid var(--accent);border-radius:6px;padding:4px 7px;background:var(--surface);transform:rotate(-4deg)}
+.opt.decided .stamp{display:block}
+.opt.just .stamp{animation:stampin .32s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes stampin{from{opacity:0;transform:rotate(-4deg) scale(2.2)}}
+.then{margin:18px 0 0;padding:9px 13px;border-radius:10px;background:var(--surface-2);font-size:14.5px;overflow-wrap:anywhere}
+/* the round's picture and the receipt */
+.round{--pic-star:#F6D77A;--pic-line:#5D7399;max-width:760px;width:100%;margin:14px auto 0;padding:14px;border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.picture{border-radius:12px;overflow:hidden;background:var(--surface-2)}
+.picture.sky{background:#18233F}
+.picture svg{display:block;width:100%;height:auto}
+.picture .fresh{transform-box:fill-box;transform-origin:50% 100%;animation:piecein .6s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes piecein{from{opacity:0;transform:scale(.2)}}
+.picturecap{margin:8px 2px 0;font-size:13px;color:var(--muted)}
+.receipt ul{list-style:none;margin:8px 0 0;padding:0;font-size:13.5px}
+.receipt li{display:flex;justify-content:space-between;gap:12px;padding:5px 2px;border-top:1px dashed var(--line)}
+.receipt li span{color:var(--muted);min-width:0}
+.receipt li b{text-align:right;font-weight:600;min-width:0;max-width:60%;overflow-wrap:anywhere}
+.receipt .grew li:first-child{animation:rowin .38s cubic-bezier(.2,.8,.2,1) backwards}
+.receipt summary{cursor:pointer;font-size:13px;color:var(--accent);padding:6px 2px 0}
+.visitline{max-width:760px;width:100%;margin:12px auto 0;font-size:12px;color:var(--muted);text-align:center}
+/* the ending */
+.kind{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
+.kind li{padding:9px 13px;border-radius:10px;background:var(--yes-soft);font-size:15px;animation:fadeup .4s ease calc(.15s + var(--i,0) * .12s) backwards}
+.surprise{margin:18px auto 0;max-width:420px;border-radius:16px;overflow:hidden;background:var(--surface-2);animation:reveal .9s cubic-bezier(.2,.9,.25,1) .5s backwards}
+.surprise svg{display:block;width:100%;height:auto}
+@keyframes reveal{from{clip-path:inset(50% 50% 50% 50% round 16px);transform:scale(.8) rotate(-3deg)}}
+.surprise .wiggle,.surprise .bob,.surprise .blink{transform-box:fill-box;transform-origin:50% 50%}
+.surprise .wiggle{animation:wiggle 1.6s ease-in-out infinite alternate}
+.surprise .bob{animation:bob 1.8s ease-in-out infinite alternate}
+.surprise .blink{animation:blink 4s linear infinite}
+@keyframes wiggle{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+@keyframes bob{to{transform:translateY(-5px)}}
+@keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.1)}}
+@media (prefers-reduced-motion: reduce){.surprise,.surprise *{animation:none !important}}
+:root[data-motion="reduce"] :is(.surprise,.surprise *){animation:none !important}
+.starts{margin-top:18px;padding:14px 16px;border-radius:14px;background:var(--accent-soft)}
+.starts h3{font-family:var(--display);font-size:17px;margin:0 0 6px}
+.starts p{margin:0}.starts ul{margin:8px 0;padding-left:20px;font-size:14.5px}
 </style>
 
 <div class="shell">
@@ -351,6 +390,8 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
   </header>
   <div class="nosave" id="nosave" role="alert" hidden><p id="nosavetxt"></p><button type="button" class="btn" data-copyall>Copy all my answers</button></div>
   <main id="stage" aria-live="polite"></main>
+  <aside class="round" id="round" aria-label="Your answers so far" hidden><div class="picture" id="picture"></div><p class="picturecap" id="picturecap"></p><div class="receipt" id="receipt"></div></aside>
+  <p class="visitline" id="visitline" hidden></p>
 </div>
 <div class="toast" id="toast" role="status"></div>
 <div class="milestone" id="milestone" role="status"></div>

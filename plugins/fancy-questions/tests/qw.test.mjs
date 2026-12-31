@@ -59,9 +59,30 @@ test('urls must be https and on allowed hosts', () => {
 test('lint and stats commands', () => { const d = fresh(); assert.match(qw('lint', d).stdout, /^ok · 2 cards/); assert.match(qw('stats', d).stdout, /1 urgent/); });
 test('new refuses to overwrite', () => { const d = fresh(); assert.equal(qw('new', d).status, 1); const d2 = join(mkdtempSync(join(tmpdir(), 'qw-')), 'n'); assert.equal(qw('new', d2).status, 0); assert.equal(qw('build', d2).status, 0); });
 test('a part without a visual builds without a warning, and draws no empty figure', () => {
-  const c = card(); c.parts = [{ id: 'q-fee-2', question: 'And the second half?', recommend: 'Yes.', options: [{ id: 'y', tone: 'yes', recommended: true, name: 'Yes', sub: 'Do it.' }, { tone: 'discuss' }] }];
+  const c = card(); c.parts = [{ id: 'q-fee-2', question: 'And the second half?', recommend: 'Yes.', options: [{ id: 'y', tone: 'yes', recommended: true, name: 'Yes', sub: 'Do it.', then: 'it is done.' }, { tone: 'discuss' }] }];
   const r = check(page(), [c]); assert.deepEqual(r.errors, []); assert.deepEqual(r.warnings, []);
   const c2 = card(); delete c2.visual; assert.match(check(page(), [c2]).warnings.join('\n'), /no visual/);
   assert.match(readFileSync(join(root, 'page/app.js'), 'utf8'), /\$\{q\.visual\|\|q\.example\|\|facts\.length/);
 });
 test('the progress bar really hides on the opening screen', () => { assert.match(readFileSync(join(root, 'page/template.html'), 'utf8'), /\.bar\[hidden\]\{display:none\}/); });
+
+test('round picture: a rebuild keeps it; a new round never repeats the last page or this reader\'s last one', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'qw-rounds-')); const used = [], readers = ['Sam', 'Ana', 'Sam', 'Ana', 'Ana', 'Sam', 'Lee', 'Sam'];
+  readers.forEach((audience, i) => {
+    const d = join(parent, 'round-' + i); cpSync(ex, d, { recursive: true });
+    if (i === 4) cpSync(join(parent, 'round-3', 'round-picture.json'), join(d, 'round-picture.json')); // a round started as a copy of the last one
+    writeFileSync(join(d, 'page.json'), JSON.stringify({ ...page(), slug: 'round-' + i, audience }));
+    const file = join(d, 'round-picture.json'), read = () => JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(qw('build', d).status, 0); const first = read(); qw('build', d); assert.deepEqual(read(), first);
+    assert.notEqual(first.picture, used.at(-1)); const before = readers.slice(0, i).lastIndexOf(audience); if (before >= 0) assert.notEqual(first.picture, used[before], 'the same reader');
+    used.push(first.picture);
+  });
+});
+test('ending lint: a date needs a source, the picture is a safe drawing that does not name the reader', () => {
+  const ending = e => { const p = page(); p.ending = { ...p.ending, ...e }; return errs(card(), p); };
+  assert.equal(ending({}), '');
+  assert.match(ending({ hearBack: { by: '2027-01-05' } }), /hearBack\.source is required/);
+  assert.match(ending({ hearBack: { by: '2027-02-30', source: 'x' } }), /must be a real date/);
+  assert.match(ending({ picture: { alt: 'A dog', svg: '<svg viewBox="0 0 10 10"><script/></svg>' } }), /not allowed/);
+  assert.match(ending({ picture: { alt: 'Sam as a dog', svg: '<svg viewBox="0 0 10 10"></svg>' } }), /names the reader/);
+});
