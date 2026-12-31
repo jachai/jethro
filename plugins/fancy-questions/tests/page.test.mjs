@@ -320,6 +320,14 @@ test('ending: another contributor\'s note and answers are never credited to this
   assert.equal(p.T.state().answers['q-fee'].note, 'Ask finance.');
   assert.doesNotMatch(p.T.endingHTML(), /You wrote/);
 });
+test('a note typed just before Next is saved on its own question, not lost and not on the next one', async () => {
+  const p = await run();
+  p.T.go(1); p.T.noteTyped({ value: ' Ask finance. ' }, 0);
+  p.T.go(2); await new Promise(r => setTimeout(r, 700));
+  assert.deepEqual(p.writes.map(([path, r]) => [path, r.note]), [['answers/q-fee', 'Ask finance.']]);
+  p.T.noteTyped({ value: 'Nearest.' }, 0); p.T.go(3); p.T.go(0); await new Promise(r => setTimeout(r, 700));
+  assert.deepEqual(p.writes.map(([path, r]) => [path, r.note]).at(-1), ['answers/q-route', 'Nearest.']);
+});
 test('answers that do not reach the author: the ending promises nothing', async () => {
   const p = await run({ db: 'refuse' });
   await pickFirst(p); p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1); await new Promise(r => setTimeout(r, 10));

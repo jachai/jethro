@@ -40,7 +40,7 @@ function watchClock(){
   if((clock.ms>0||clock.unsure)&&answered()<TOTAL) clock.away=true;
   tick(); hiddenNow=!!document.hidden;
   ['pointerdown','pointermove','keydown','input','scroll'].forEach(t=>document.addEventListener(t,tick,{passive:true,capture:true}));
-  document.addEventListener('visibilitychange',()=>{ const gap=tick(); hiddenNow=!!document.hidden; persistLocal(); if(hiddenNow) flushVisit(); else if(gap>AWAY_MS){ openedAt=new Date().toISOString(); noteVisit(); } });
+  document.addEventListener('visibilitychange',()=>{ const gap=tick(); hiddenNow=!!document.hidden; persistLocal(); if(hiddenNow){ flushNotes(); flushVisit(); } else if(gap>AWAY_MS){ openedAt=new Date().toISOString(); noteVisit(); } });
 }
 
 const $ = id => document.getElementById(id);
@@ -479,14 +479,18 @@ function wire(el){
   el.querySelectorAll('[data-go]').forEach(b=>{ b.addEventListener('click',()=>go(+b.dataset.go));
     if(b.tagName==='LI') b.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(+b.dataset.go);} }); });
   el.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>pick(+b.dataset.opt,+b.dataset.p)));
-  el.querySelectorAll('[data-note]').forEach(note=>note.addEventListener('input',debounce(()=>saveField('note',note.value.trim(),+note.dataset.p),600)));
+  el.querySelectorAll('[data-note]').forEach(note=>note.addEventListener('input',()=>noteTyped(note,+note.dataset.p)));
   el.querySelectorAll('.part').forEach(pe=>{ const p=+pe.dataset.part;
     pe.querySelectorAll('[data-pick]').forEach(c=>c.addEventListener('change',()=>picksChanged(pe,p,+c.dataset.pick))); });
   const nx=el.querySelector('#next'); if(nx) nx.addEventListener('click',next);
   const ur=el.querySelector('#urgent'); if(ur) ur.addEventListener('click',()=>{ mode='urgent'; go(Q.findIndex(q=>q.urgent&&!isDone(q))+1); });
 }
-function debounce(fn,ms){let t;return()=>{clearTimeout(t);t=setTimeout(fn,ms);};}
-function go(n){ if(n<0||n>TOTAL+1) return; const dir=n<idx?-1:1; tick(); idx=n; render(dir); }
+/* A note is saved 600 ms after the last key. It belongs to the question it was typed under, so leaving the card or
+   the page saves it first. */
+let noteTimer=0; const drafts=new Map();
+function noteTyped(note,p){ const q=partQ(p); drafts.set(q.id,()=>saveNote(note.value.trim(),q,p)); clearTimeout(noteTimer); noteTimer=setTimeout(flushNotes,600); }
+function flushNotes(){ clearTimeout(noteTimer); const due=[...drafts.values()]; drafts.clear(); due.forEach(f=>f()); }
+function go(n){ if(n<0||n>TOTAL+1) return; const dir=n<idx?-1:1; tick(); flushNotes(); idx=n; render(dir); }
 function next(){
   const q=Q[idx-1];
   if(q && anyDone(q) && !isDone(q)){
@@ -496,7 +500,7 @@ function next(){
   if(mode==='urgent'){ const u=Q.findIndex((x,i)=>x.urgent&&!isDone(x)&&i!==idx-1); if(u>=0){ go(u+1); return; } mode=''; toast('Urgent ones done'); }
   go(idx+1);
 }
-function base(q,p){ const c=Q[idx-1];
+function base(q,p){ const c=Q.find(x=>parts(x).includes(q));
   return {v:1, page:PAGE.slug, qid:q.id, card:c.id, part:p, section:c.section, tickets:c.tickets.map(t=>t.id).join(', '), question:q.question, optionId:'', choice:'', label:'', picks:[], note:'', by:'', at:''}; }
 function partQ(p){ const c=Q[idx-1]; return c ? parts(c)[p||0] : null; }
 function partEl(p){ const scr=stage.querySelector('.screen:not(.leaving)'); return scr && (scr.querySelector(`.part[data-part="${p}"]`)||scr); }
@@ -546,9 +550,9 @@ async function unpick(q,p,keepSel){
   queued[q.id]=false;
   if(!db) return;
   try{ if(!answers[q.id]) await db.doc('answers/'+q.id).delete(); setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }catch(e){ console.warn('unpick delete failed', e); }
-  if(note) saveField('note',note,p);
+  if(note) saveNote(note,q,p);
 }
-function saveField(field,val,p){ const q=partQ(p); if(!q) return; const a=answers[q.id]||base(q,p); if(a[field]===val) return; a[field]=val; if(field==='note'&&!clock.noted.includes(q.id)) clock.noted.push(q.id); a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
+function saveNote(val,q,p){ const a=answers[q.id]||base(q,p); if(a.note===val) return; a.note=val; if(!clock.noted.includes(q.id)) clock.noted.push(q.id); a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
 const writing={}, queued={};
 async function save(qid){
   if(!db){ fail(broken.size?[...broken][0]:'nodb'); return; }
@@ -633,6 +637,6 @@ async function boot(){
     }, err=>{ clearTimeout(timer); console.warn('db listener', err); fail('listener',1); });
   }catch(e){ console.warn('boot', e); fail('nodb',1); }
 }
-if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={endingFacts, hearBackText, endingHTML, answersText, blockHTML, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), state:()=>({idx, answers})};
+if(globalThis.__QW_TEST__) globalThis.__QW_TEST__.api={endingFacts, hearBackText, endingHTML, answersText, blockHTML, cellHTML, summaryHTML, celebrateKind, shellPlan, saveFailReason, sounds, toggleSound, muted:()=>muted, milestoneAt, milestoneText, celebrations, milestone:()=>{ const b=$('milestone'); return b?b.textContent:''; }, broken, pick:(i,p)=>pick(i,p), go:n=>go(n), noteTyped, state:()=>({idx, answers})};
 boot();
 })();

@@ -13,6 +13,7 @@
 - The page notes, in its own `visits` collection, when each reader first and last opened it and the furthest card
   they reached; a line at the foot of the page says so. Not an answer, and silent for a reader who may not write.
   Collect reports it.
+- Fixed: a note typed just before Next (within 0.6 s) was lost, or saved on the next question.
 - Older data still builds; missing `then` lines and `ending.picture` are warnings. Published pages and saved answers
   are not touched.
 
