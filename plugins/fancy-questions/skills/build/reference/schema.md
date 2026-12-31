@@ -20,9 +20,30 @@ merged in file-name order.
 | `author` | | Who the answers go to (a first name). The page names them when saving fails: "Your answers are NOT reaching Sam". Defaults to `discussWith`. |
 | `lastRound` | | `{url, label, decided, decidedLabel}`: link to the last page and a "5 built · 6 for you" legend. `decided` is a whole number. `picture` (`sky`, `skyline`, `garden`, `sea`): the last page's round picture, so this one gets another; only needed when that page's data dir is not next to this one. |
 | `stats` | | `[{value, what, how}]`: counters on the opening screen (`value` is a number). |
+| `theme` | | The page's colours and background: one you drew (see "Theme"), or `{design, seed}`, a ready design the build stored. Left out: the build picks one at random and stores it here. |
 | `ending` | warned | `{picture: {svg, alt}, starts, hearBack: {by, source}}`, the last screen. `picture` (warned when missing): a drawing under the rules of the `svg` visual, ≤ 20,000 chars, `alt` ≤ 160; it may not name the audience. `starts` ≤ 240 chars; naming a day there is a warning. `hearBack.by` is `YYYY-MM-DD` and needs a `source`, which stays out of the page; without `hearBack`, or once the day has passed, the page says the author will be in touch. |
 | `minutesPerCard` | | Default 0.75; 0-10. Drives "About N minutes". |
 | `allowedHosts` | | If set, every URL on the page must be on one of these hosts (or a subdomain). |
+
+## Theme
+
+```
+{"name": "bay-weekend", "kind": "scene",
+ "light": {"bg": "#FFE3D3", "surface": "#FFFDFB", "surface2": "#FFF1E9", "fg": "#3A1A22", "muted": "#7C5058", "line": "#F3D5CA",
+           "accent": "#B8264F", "accentInk": "#FFFFFF", "accentSoft": "#FFE0E4", "art": ["#FFC48A", "#4DB6B5"]},
+ "dark":  {"bg": "#2A1326", "surface": "#361B30", "surface2": "#45263D", "fg": "#FBE8EE", "muted": "#D3A9B8", "line": "#5F3A53",
+           "accent": "#FF93AC", "accentInk": "#2A1326", "accentSoft": "#5A2140", "art": ["#8A3F4E", "#1D5563"]},
+ "svg": "<svg viewBox=\"0 0 1440 900\" preserveAspectRatio=\"xMidYMax slice\"><g class=\"glow\"><circle cx=\"1130\" cy=\"330\" r=\"118\" fill=\"var(--art-1)\"/></g><path d=\"M0 468H1440V900H0z\" fill=\"var(--art-2)\"/></svg>"}
+```
+
+- `kind`: `hills`, `waves`, `shapes`, `lines`, `rays`, `dots`, `tiles`, `leaves`, `sky`, `grid`, `pattern`, `papercut` or `scene`.
+- `bg` is behind the drawing; `surface` is the card, `surface2` the panels on it. Optional in both modes, with good
+  defaults: `yes`, `yesSoft`, `no`, `noSoft`, `discuss`, `discussSoft`.
+- Every text, button, stamp and tick box colour must reach 4.5 to 1 on each surface it is used on; the build names the
+  pair that fails.
+- The drawing uses only `var(--art-1)` and up (the `art` list) and `var(--bg)`. Allowed tags are those of the `svg`
+  visual, without text; ids start with `art-`. The whole theme stays under 40 KB; aim for under 10.
+- `{"design": "terrazzo", "seed": 1779403456}` is written by the build, never by hand.
 
 ## Card
 

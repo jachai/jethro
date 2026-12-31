@@ -16,6 +16,7 @@ sh "${CLAUDE_PLUGIN_ROOT}/bin/qw" new   <dir>   # start a data dir from the mini
 sh "${CLAUDE_PLUGIN_ROOT}/bin/qw" lint  <dir>   # check only
 sh "${CLAUDE_PLUGIN_ROOT}/bin/qw" stats <dir>   # cards, minutes, urgent, visuals per kind
 sh "${CLAUDE_PLUGIN_ROOT}/bin/qw" build <dir>   # check + write <dir>/index.html
+sh "${CLAUDE_PLUGIN_ROOT}/bin/qw" theme <dir>   # chance decides: a ready design is stored, or you draw one
 sh "${CLAUDE_PLUGIN_ROOT}/bin/qw" ending <dir>  # <dir>/ending-preview.html: the surprise picture and the ending note
 ```
 Data dir: `walkthrough/<slug>/` in the current project unless the user names one.
@@ -45,6 +46,7 @@ Data dir: `walkthrough/<slug>/` in the current project unless the user names one
      it never praises or warns.
    - `ending` in `page.json` (see "The ending" below): the surprise picture, `starts`, and `hearBack` only when a
      real date is known.
+   - `theme` in `page.json`: run `qw theme <dir>` and follow it (see "The theme" below).
    - Card count: 1-15 is one page; 16-40 needs sections and `urgent` on the ones that block work; over 40
      `qw build` refuses, so split into rounds (one page per round, ask the user which go first).
 5. **Build.** `qw build <dir>`. Fix every numbered error in the DATA (never the template) and rebuild until it
@@ -83,6 +85,26 @@ Data dir: `walkthrough/<slug>/` in the current project unless the user names one
    then send the link; Viewers and Commenters can open it but their answers never reach you.
    Then: write `shared: <ISO time>` into `state.md` once the author says it is sent, and
    `/fancy-questions:collect <url>` once the answers are in.
+
+## The theme
+
+Every page looks different, and chance decides how. Never ask the user about colours, background or pictures, and
+offer no choice. Once `page.json` is written, run `qw theme <dir>`. It says one of two things:
+
+- a ready design is stored in `page.json`, with random colours and shapes: nothing to do;
+- draw one: make a new theme for this page's subject and reader (engraved banknote lines for a rebate question, a
+  blueprint for home data, a bay with a boat for a holiday plan) and put it in `page.json` → `theme`. Fields and an
+  example: `reference/schema.md`.
+
+When you draw:
+- The card covers the middle 760 px, and a phone shows only the middle 415 px, above and under the card. Put the
+  picture at the sides and the bottom in large flat shapes, and something small in the bottom middle.
+- At most slow movement, on a `<g>`: `class="drift"`, `"drift back"` or `"glow"`. It stands still under reduced motion.
+- No words, logos or real people, and nothing that makes light of a hard topic.
+- `qw build` refuses a drawn theme that is hard to read or too close to the last six pages. Change the colour or the
+  kind of design yourself. A ready design that fails is replaced without a word.
+
+A rebuild keeps the page's theme. A page from before themes gets one on its next build.
 
 ## The ending
 

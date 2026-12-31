@@ -5,6 +5,7 @@ import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from '../scripts/lint.mjs';
+process.env.CLAUDE_PLUGIN_DATA = mkdtempSync(join(tmpdir(), 'qw-data-')); // never the real record of used themes
 const root = new URL('..', import.meta.url).pathname;
 const ex = join(root, 'skills/build/examples/minimal');
 const qw = (...a) => spawnSync(process.execPath, [join(root, 'scripts/qw.mjs'), ...a], { encoding: 'utf8' });

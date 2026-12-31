@@ -4,12 +4,15 @@
 //   qw lint <dir>                 check only
 //   qw stats <dir>                card count, minutes, cards without a visual
 //   qw ending <dir>              <dir>/ending-preview.html: the last screen's picture and note, for the sender
+//   qw theme <dir>                chance decides: a ready design goes into page.json, or Claude is told to draw one
 //   qw new <dir>                  start a data dir from the minimal example
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, cpSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { load, check, CONTEXT_LABELS } from './lint.mjs';
+import { RECENT, chooseTheme, rollTheme, themeEntry, themeHTML } from './themes.mjs';
+import { recentChoices, rememberChoices } from './choices.mjs';
 import { PICTURES, esc, hearBackText, localDay, senderName, surpriseHTML } from '../page/pictures.mjs';
 
 export const VERSION = '0.4.0';
@@ -37,20 +40,42 @@ function choosePicture(dir, page) {
   return ids.filter(id => !banned.includes(id)).reduce((best, id) => lastUse(id) > lastUse(best) ? id : best);
 }
 
+// The ready design goes into page.json, so a rebuild looks the same. The rest of the file stays as it was written.
+function storeTheme(dir, chosen) {
+  const file = join(dir, 'page.json'), text = readFileSync(file, 'utf8'), line = `"theme": ${JSON.stringify(chosen)}`;
+  const had = JSON.parse(text).theme !== undefined;
+  writeFileSync(file, had ? text.replace(/"theme"\s*:\s*\{[^{}]*\}/, line) : text.replace(/\s*\}\s*$/, `,\n  ${line}\n}\n`));
+}
+
+// Before the page is written: chance says who makes its theme.
+function rollForPage(dir) {
+  const { page, errors } = load(dir);
+  if (!page) { report({ warnings: [], errors }); return 1; }
+  if (page.theme) { console.log('this page has its theme already'); return 0; }
+  const recent = recentChoices('theme', page.slug, RECENT), { ready, colour } = rollTheme(recent);
+  if (ready) { storeTheme(dir, ready.chosen); console.log(`ready design ${ready.theme.name}, main colour ${ready.theme.light.accent}: stored in page.json, nothing to draw`); return 0; }
+  console.log(`draw one for this page. Main colour near ${colour}, unless the subject has its own.${recent.length ? ` Stay away from the last pages: ${recent.map(t => `${t.kind} in ${t.accent}`).join(', ')}.` : ''}`);
+  return 0;
+}
+
 export function build(dir) {
   const { page, cards, errors: le } = load(dir);
   if (le.length) return { errors: le, warnings: [] };
   const { errors, warnings } = check(page, cards);
   if (errors.length) return { errors, warnings };
+  const before = readPicture(dir);
+  const { theme, chosen, error } = chooseTheme(page, before?.slug === page.slug ? before.theme : undefined, recentChoices('theme', page.slug, RECENT));
+  if (error) return { errors: [error], warnings };
+  delete page.theme; // the drawing goes into the page once, not into its data too
   if (page.ending?.hearBack) page.ending.hearBack = { by: page.ending.hearBack.by }; // the source is for the builder, not the reader
   const data = { page, cards, contextLabels: CONTEXT_LABELS, picture: choosePicture(dir, page) };
   const json = JSON.stringify(data).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
   const app = readFileSync(join(ROOT, 'page', 'app.js'), 'utf8')
     .replace('/*QW_PICTURES*/', () => readFileSync(join(ROOT, 'page', 'pictures.mjs'), 'utf8').replace(/^export /gm, ''))
     .replace('/*QW_DATA*/null', () => json);
-  const title = esc(page.title);
-  const html = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').replace('/*QW_TITLE*/', () => title).replace('/*QW_APP*/', () => app);
-  return { errors, warnings, html, app, data };
+  const title = esc(page.title), { css, art } = themeHTML(theme);
+  const html = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').replace('/*QW_TITLE*/', () => title).replace('/*QW_THEME*/', () => css).replace('<!--QW_ART-->\n', () => art).replace('/*QW_APP*/', () => app);
+  return { errors, warnings, html, app, data, theme, chosen };
 }
 
 function stats(data) {
@@ -62,11 +87,11 @@ function stats(data) {
 }
 
 // The surprise in the page's own styles, light and dark side by side.
-function endingPreview(data) {
+function endingPreview(data, theme) {
   const { picture, starts = '', hearBack } = data.page.ending || {};
   if (!picture) return null;
-  const style = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').match(/<style>[\s\S]*?<\/style>/)[0];
-  const frame = theme => `<iframe title="${theme}" style="border:0;width:min(420px,100%);height:520px" srcdoc="${esc(`<html data-theme="${theme}">${style}<body style="padding:16px">${surpriseHTML(picture)}</body></html>`)}"></iframe>`;
+  const style = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').match(/<style>[\s\S]*?<\/style>/)[0].replace('/*QW_THEME*/', () => themeHTML(theme).css);
+  const frame = mode => `<iframe title="${mode}" style="border:0;width:min(420px,100%);height:520px" srcdoc="${esc(`<html data-theme="${mode}">${style}<body style="padding:16px">${surpriseHTML(picture)}</body></html>`)}"></iframe>`;
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Ending preview</title><body style="font:16px system-ui;margin:16px"><p>${esc(picture.alt)}</p>${frame('light')}${frame('dark')}<p>${esc(starts)}</p><p>${esc(hearBackText(hearBack?.by, localDay(new Date()), senderName(data.page)))}</p></body>`;
 }
 
@@ -78,20 +103,21 @@ function report(r) {
 function main(argv) {
   const [cmd, dir, ...rest] = argv;
   if (cmd === '--version' || cmd === 'version') { console.log('qw ' + VERSION); return 0; }
-  if (!dir || !['build', 'lint', 'stats', 'ending', 'new'].includes(cmd)) { console.error('usage: qw build|lint|stats|ending|new <dir> [--out file]'); return 2; }
+  if (!dir || !['build', 'lint', 'stats', 'ending', 'theme', 'new'].includes(cmd)) { console.error('usage: qw build|lint|stats|ending|theme|new <dir> [--out file]'); return 2; }
   if (cmd === 'new') {
     if (existsSync(join(dir, 'page.json'))) { console.error(`${dir}/page.json already exists`); return 1; }
     mkdirSync(dir, { recursive: true });
     cpSync(join(ROOT, 'skills', 'build', 'examples', 'minimal'), dir, { recursive: true });
     console.log(`started ${dir}: edit page.json and cards/*.json, then qw build ${dir}`); return 0;
   }
+  if (cmd === 'theme') return rollForPage(dir);
   const r = build(dir);
   report(r);
   if (r.errors.length) { console.error(`${r.errors.length} error(s); nothing written`); return 1; }
   if (cmd === 'lint') { console.log(`ok · ${stats(r.data)}`); return 0; }
   if (cmd === 'stats') { console.log(stats(r.data)); return 0; }
   if (cmd === 'ending') {
-    const html = endingPreview(r.data);
+    const html = endingPreview(r.data, r.theme);
     if (!html) { console.error('page.json has no ending.picture'); return 1; }
     writeFileSync(join(dir, 'ending-preview.html'), html); console.log(`wrote ${join(dir, 'ending-preview.html')}`); return 0;
   }
@@ -102,11 +128,13 @@ function main(argv) {
   catch (e) { console.error('page script failed node --check:\n' + String(e.stderr || e.message).split('\n').slice(0, 6).join('\n')); return 1; }
   finally { try { execFileSync('rm', ['-f', tmp]); } catch {} }
   writeFileSync(out, r.html);
-  const { slug, audience } = r.data.page, chosen = readPicture(dir);
-  if (!chosen || chosen.slug !== slug) writeFileSync(join(dir, PICTURE_FILE), JSON.stringify({ picture: r.data.picture, slug, audience, at: new Date().toISOString() }) + '\n');
+  const { slug, audience } = r.data.page, before = readPicture(dir), theme = themeEntry(r.theme);
+  if (!before || before.slug !== slug || JSON.stringify(before.theme) !== JSON.stringify(theme)) writeFileSync(join(dir, PICTURE_FILE), JSON.stringify({ picture: r.data.picture, theme, slug, audience, at: new Date().toISOString() }) + '\n');
+  if (r.chosen) storeTheme(dir, r.chosen);
+  rememberChoices(slug, { theme });
   const kb = Math.round(Buffer.byteLength(r.html) / 1024);
   if (kb > 150) console.error(`warn  page is ${kb} KB; over 150 KB loads slowly on phones (images as data URIs?)`);
-  console.log(`built ${out} · ${kb} KB · ${stats(r.data)}`);
+  console.log(`built ${out} · ${kb} KB · theme ${r.theme.name} · ${stats(r.data)}`);
   return 0;
 }
 
