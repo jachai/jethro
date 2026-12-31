@@ -43,7 +43,7 @@ const pictureGround = {
 const pictureFinish = {
   sky: '<path d="M338 10a13 13 0 1 0 12 19a11 11 0 0 1-12-19z" fill="var(--pic-star)"/>',
   skyline: '<circle cx="334" cy="17" r="10" fill="var(--discuss)"/>',
-  garden: '<circle cx="334" cy="17" r="10" fill="var(--discuss)"/><path d="M322 17h-6M334 31v6M324 27l-4 4" stroke="var(--discuss)" stroke-width="2"/>',
+  garden: '<path d="M360 0h-22a22 22 0 0 0 22 22zM332 5l-7 2M338 16l-6 5M349 24l-3 6" fill="var(--discuss)" stroke="var(--discuss)" stroke-width="2"/>',
   sea: '<path d="M300 14h40l-7 9h-26z" fill="var(--no)"/><path d="M319 12V0l13 11z" fill="var(--discuss)"/>'
 };
 /* The round's picture with the first `count` of `total` pieces; `fresh` makes the newest one pop in. */

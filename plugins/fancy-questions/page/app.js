@@ -184,6 +184,7 @@ function questionHTML(q){
   return `
   <div class="eyebrow"><span>Question <span class="num">${n}</span> of <span class="num">${TOTAL}</span></span>${SECTIONS.length>1?`<span>·</span><span>${esc(secName(q.section))}</span>`:''}${tick?`<span>·</span>${tick}`:''}${q.badge?`<span class="badge">${esc(q.badge)}</span>`:''}</div>
   ${ps.map((x,p)=>(p?`<div class="partsep">Part ${p+1} of ${ps.length}</div>`:'')+blockHTML(x,p)).join('')}
+  ${PICTURE_SLOT}
   <div class="nav">
     <button class="btn ghost" data-go="${idx-1}">← Back</button>
     <button class="btn ${isDone(q)?'primary':''}" id="next">${nextLabel(q)}</button>
@@ -243,19 +244,20 @@ function paintDecision(el,q){
   const line=el.querySelector('.then'); if(line){ line.innerHTML=thenHTML(q); line.hidden=!thenOf(q); }
 }
 
-/* ---------- the round's picture and the receipt, under the card ---------- */
+/* ---------- the round's picture (inside the card, above the buttons) and the receipt under the card ---------- */
+const PICTURE_SLOT = '<div data-picture></div>';
 const RECEIPT_SHOWN = 3;
 let drawnPieces = null, receiptKey = '';
 function paintRound(){
-  const box=$('round'), count=answered(), kind=PICTURES[DATA.picture]; if(!box) return;
-  box.hidden = count===0;
+  const count=answered(), kind=PICTURES[DATA.picture];
+  $('round').hidden = count===0||idx>TOTAL;
   $('picture').className='picture '+DATA.picture;
   if(count!==drawnPieces){ $('picture').innerHTML=pictureSVG(DATA.picture, count, TOTAL, drawnPieces!==null&&count>drawnPieces);
     $('picturecap').textContent = count===TOTAL?`Your ${kind.name} is complete.`:`Each answer adds ${kind.piece}.`; }
   const newest=Q.filter(isDone).sort((a,b)=>decidedAt(b).localeCompare(decidedAt(a)));
-  const key=(idx>TOTAL)+JSON.stringify(newest.map(q=>[q.id, choiceNames(q)]));
+  const key=JSON.stringify(newest.map(q=>[q.id, choiceNames(q)]));
   if(key!==receiptKey){ const line=q=>`<li><span>${esc(q.short)}</span><b>${esc(choiceNames(q))}</b></li>`, older=newest.slice(RECEIPT_SHOWN);
-    $('receipt').innerHTML = idx>TOTAL?'':`<ul${drawnPieces!==null&&count>drawnPieces?' class="grew"':''}>${newest.slice(0,RECEIPT_SHOWN).map(line).join('')}</ul>${older.length?`<details><summary>${older.length} more</summary><ul>${older.map(line).join('')}</ul></details>`:''}`; }
+    $('receipt').innerHTML = `<ul${drawnPieces!==null&&count>drawnPieces?' class="grew"':''}>${newest.slice(0,RECEIPT_SHOWN).map(line).join('')}</ul>${older.length?`<details><summary>${older.length} more</summary><ul>${older.map(line).join('')}</ul></details>`:''}`; }
   drawnPieces=count; receiptKey=key;
 }
 const decidedAt = q => parts(q).map(x=>answers[x.id].at||'').sort().pop();
@@ -311,6 +313,7 @@ function summaryHTML(){
   <h1>${done===TOTAL?`<span class="donecheck" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg></span>All ${TOTAL} answered. Thank you.`:done?`${plural(done,'answer')} in. Thank you.`:'Your questions are here whenever it suits you.'}</h1>
   <p class="lead" id="sumlead">${esc(summaryLead())}</p>
   ${endingHTML()}
+  ${done?PICTURE_SLOT:''}
   <div class="sum${done===TOTAL?' all':''}">
     <div><h3>Your answers</h3><table>${rows().map(([q,k,pi,c],ri)=>{ const a=answers[q.id]||{}; const o=optOf(q,a);
       return `<tr style="--i:${Math.min(ri,14)}"><td>${c.tickets.length?c.tickets.map(t=>`<span class="tid">${esc(t.label||t.id)}</span>`).join(', '):esc(c.short)}${pi?` (part ${pi+1})`:''}</td><td>${esc(q.question)}${a.picks&&a.picks.length?`<span class="note">${esc(a.picks.join(', '))}</span>`:''}${a.note?`<span class="note">Note: ${esc(a.note)}</span>`:''}</td><td>${o?`<span class="pill ${esc(o.tone)}">${esc(o.name)}</span>`:`<button class="jump" data-go="${k+1}">answer</button>`}</td></tr>`;}).join('')}</table></div>
@@ -460,7 +463,9 @@ function toggleSound(){ muted=!muted; try{ localStorage.setItem(SND, muted?'off'
 { const b=$('snd'); if(b){ paintSound(); b.addEventListener('click', toggleSound); } }
 
 /* ---------- interaction ---------- */
+const pictureBox = $('picturebox');
 function wire(el){
+  const slot=el.querySelector('[data-picture]'); if(slot){ pictureBox.hidden=false; slot.appendChild(pictureBox); }
   el.querySelectorAll('[data-go]').forEach(b=>{ b.addEventListener('click',()=>go(+b.dataset.go));
     if(b.tagName==='LI') b.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(+b.dataset.go);} }); });
   el.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>pick(+b.dataset.opt,+b.dataset.p)));

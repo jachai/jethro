@@ -3,7 +3,7 @@
 ## [0.4.0] - 2026-12-31
 - An answer does something: the picked option gets a "Decided" stamp ("To discuss" on a discuss pick), a "Then: …"
   line from the new option field `then` says what happens now, and a receipt grows under the card.
-- Each round has a picture (night sky, skyline, garden or sea) and each answered card adds a piece. `qw build` picks
+- Each round has a picture (night sky, skyline, garden or sea) and each answered card adds a piece (above the buttons). `qw build` picks
   it and remembers it in `round-picture.json`: never the last page's, never the same reader's last one.
 - The last screen: up to three true and kind facts (faster than the estimate, notes written, answers that differ
   from the recommendation, all in one go), a surprise picture drawn for the page, what starts now, and when the
