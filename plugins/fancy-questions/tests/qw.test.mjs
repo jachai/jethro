@@ -43,7 +43,11 @@ test('numbers in the example need facts', () => { const c = card(); c.facts = []
 test('picks min defaults to 1', () => { const c = JSON.parse(readFileSync(join(ex, 'cards/02-ops.json'), 'utf8'))[0]; check(page(), [c]); assert.equal(c.options[1].picks.min, 1); });
 test('discuss option is filled in with the owner', () => { const c = card(); check(page(), [c]); assert.equal(c.options[2].sub, 'Park it for a call with Sam.'); });
 test('duplicate ids across parts fail', () => { const c = card(); c.parts = [Object.assign(card(), { id: 'q-fee', short: undefined, section: undefined, tickets: undefined })]; delete c.parts[0].parts; assert.match(errs(c), /duplicate id q-fee/); });
-test('more than 40 cards is refused', () => { const cs = Array.from({ length: 41 }, (_, i) => Object.assign(card(), { id: 'q' + i })); assert.match(check(page(), cs).errors.join('\n'), /at most 40/); });
+test('a long round and long texts build, with a hint', () => {
+  const cs = Array.from({ length: 41 }, (_, i) => Object.assign(card(), { id: 'q' + i })); cs[0].question = 'x'.repeat(410);
+  const { errors, warnings } = check(page(), cs); assert.deepEqual(errors, []);
+  assert.match(warnings.join('\n'), /41 cards is a long round/); assert.match(warnings.join('\n'), /question is 410 chars/);
+});
 test('raw svg is sanitized', () => {
   const v = s => { const c = card(); c.visual = { kind: 'svg', svg: s }; return errs(c); };
   assert.equal(v('<svg viewBox="0 0 380 100"><rect class="g" x="0" y="0" width="10" height="10"/></svg>'), '');

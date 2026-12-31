@@ -32,7 +32,7 @@ While the jethro repo is private, the clone uses your own git credentials: run `
 ## What the reader sees
 
 - An answer does something: a "Decided" stamp, one "Then: …" line, and a receipt that grows under the card.
-- Each round has its own picture (night sky, skyline, garden, sea). Every answer adds a piece.
+- Each round has its own picture across the top (night sky, skyline, garden, sea, balloon sky, forest). Every answer adds a piece.
 - Each page has its own colours and background, light and dark, unlike the last few: drawn for its subject, or a ready
   design with random colours and shapes.
 - The last screen has a few true, kind facts, a small surprise drawn for that page, what starts now, and when they
@@ -54,7 +54,7 @@ bin/qw ending walkthrough/my-round  # preview of the surprise picture and the en
 - Data contract: `skills/build/reference/schema.md` (enforced by `scripts/lint.mjs`).
 - Visual kinds with one example each: `skills/build/reference/visuals.md`.
 - Examples: `skills/build/examples/minimal` (2 cards) and `synthetic-30` (30 cards, every visual kind).
-- Limits: 40 cards per page (split into rounds), a warning when a page is over 150 KB without its sounds and theme.
+- Hints, not limits, above 40 cards and for long texts; a warning when a page is over 150 KB without its sounds and theme.
 
 ## Develop
 

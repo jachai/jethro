@@ -47,12 +47,13 @@ Data dir: `walkthrough/<slug>/` in the current project unless the user names one
    - `ending` in `page.json` (see "The ending" below): the surprise picture, `starts`, and `hearBack` only when a
      real date is known.
    - `theme` in `page.json`: run `qw theme <dir>` and follow it (see "The theme" below).
-   - Card count: 1-15 is one page; 16-40 needs sections and `urgent` on the ones that block work; over 40
-     `qw build` refuses, so split into rounds (one page per round, ask the user which go first).
+   - Card count: 1-15 is one page; 16 or more needs sections and `urgent` on the ones that block work
+     (each section then gets its own picture). Over 40 `qw build` gives a hint: a long set may stay on one page, so
+     drop what this reader need not decide, and keep sections of about 5-12 cards.
 5. **Build.** `qw build <dir>`. Fix every numbered error in the DATA (never the template) and rebuild until it
    prints `built ... · N KB · ...`. Warnings: fix "no visual"; a size warning over 150 KB usually means a big
-   data:image, so link it or shrink it. The build also picks the round's picture (night sky, skyline, garden or
-   sea; each answer adds one piece) and its sounds, at random and never the last page's. Never ask the user about
+   data:image, so link it or shrink it. The build also picks the round's picture (a band on top; each
+   answer adds one piece) and its sounds, at random and never the last page's. Never ask the user about
    them. A rebuild keeps them through `<dir>/round-picture.json`: leave that file alone.
    Then run `qw ending <dir>` and **show the sender the surprise picture** before the page goes out: open
    `ending-preview.html` for them or send it, with its alt text, and redraw it if they don't like it. The ending
@@ -138,7 +139,8 @@ as Editor while the page has no share link (an outside Editor holds `admin` only
 
 ## Writing rules that made the approved pages work
 
-- One screen per card on a phone: question ≤ 240 chars, recommend ≤ 240, option sub ≤ 200. Lint enforces them.
+- One screen per card on a phone: question ≤ 240 chars, recommend ≤ 240, option sub ≤ 200. Longer texts build and show
+  in full, with a hint: shorten them unless the reader needs every word.
 - The recommendation is a plain sentence a reader can say yes to ("Yes. A head that moves still counts as
   sold."), not "Option A".
 - `today` says what happens now, in one or two sentences; `after` says what changes if they pick the

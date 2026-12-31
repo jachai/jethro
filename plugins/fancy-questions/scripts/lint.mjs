@@ -6,7 +6,7 @@ import { PICTURES } from '../page/pictures.mjs';
 import { checkSvg } from './svg.mjs';
 import { checkTheme } from './themes.mjs';
 
-export const MAX_CARDS = 40;
+export const MANY_CARDS = 40;
 export const KINDS = ['bars', 'split', 'flow', 'tree', 'beforeAfter', 'steps', 'table', 'image', 'pair', 'stack', 'svg'];
 export const TONES = ['yes', 'no', 'discuss', 'neutral'];
 const VTONES = ['yes', 'no', 'discuss', 'muted', 'accent', ''];
@@ -14,6 +14,7 @@ const PLAN_CODE = /\b(D-?\d{2,4}|Decision\s+\d+|wave\s+[A-Z]\b)/;
 const NAMES_A_DAY = /\b(today|tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day|next (week|month)|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}|\d{4}-\d{2}-\d{2})\b/i;
 const MAX_ENDING_SVG = 20000;
 const ID = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
+// Longer texts build and show in full, with a hint to shorten them.
 const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200, 'context.what': 240, 'context.source': 240, 'context.status': 240, then: 120, 'ending.starts': 240, 'ending.picture.alt': 160 };
 // The one definition of the context fields: lint checks these keys, the page shows these labels (qw.mjs injects them).
 export const CONTEXT_LABELS = { what: 'What it is', source: 'Where it came from', status: 'Where it stands' };
@@ -43,7 +44,7 @@ export function check(page, cards) {
   const str = (v, where, field, req = true) => {
     if (v == null || v === '') { if (req) E(where, `${field} is required`); return false; }
     if (typeof v !== 'string') { E(where, `${field} must be a string`); return false; }
-    if (LIMITS[field] && v.length > LIMITS[field]) E(where, `${field} is ${v.length} chars (max ${LIMITS[field]})`);
+    if (LIMITS[field] && v.length > LIMITS[field]) W(where, `${field} is ${v.length} chars; aim for at most ${LIMITS[field]}, long texts are skipped`);
     if (PLAN_CODE.test(v)) E(where, `${field} contains a plan code ("${v.match(PLAN_CODE)[0]}"); use plain words or a ticket id`);
     return true;
   };
@@ -69,7 +70,7 @@ export function check(page, cards) {
   if (page.minutesPerCard != null && !(page.minutesPerCard > 0 && page.minutesPerCard <= 10)) E('page.json', 'minutesPerCard must be between 0 and 10');
 
   // cards
-  if (cards.length > MAX_CARDS) E('cards', `${cards.length} cards; one page holds at most ${MAX_CARDS}. Split into rounds (one page per round).`);
+  if (cards.length > MANY_CARDS) W('cards', `${cards.length} cards is a long round; keep only what this reader must decide, and group it with sections (each group gets its own picture)`);
   if (!cards.length) E('cards', 'no cards');
   const seen = new Map();
   let noThen = 0;

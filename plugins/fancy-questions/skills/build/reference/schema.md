@@ -18,7 +18,7 @@ merged in file-name order.
 | `whyline`, `thanks`, `notePrompt` | | Override the default help line, the all-done line, and the note placeholder. |
 | `discussWith` | | Name used by the standard discuss option: "Park it for a call with Sam." |
 | `author` | | Who the answers go to (a first name). The page names them when saving fails: "Your answers are NOT reaching Sam". Defaults to `discussWith`. |
-| `lastRound` | | `{url, label, decided, decidedLabel}`: link to the last page and a "5 built · 6 for you" legend. `decided` is a whole number. `picture` (`sky`, `skyline`, `garden`, `sea`): the last page's round picture, so this one gets another; only needed when that page's data dir is not next to this one. |
+| `lastRound` | | `{url, label, decided, decidedLabel}`: link to the last page and a "5 built · 6 for you" legend. `decided` is a whole number. `picture` (`sky`, `skyline`, `garden`, `sea`, `air`, `forest`): the last page's round picture, so this one gets another; only needed when that page's data dir is not next to this one. |
 | `stats` | | `[{value, what, how}]`: counters on the opening screen (`value` is a number). |
 | `theme` | | The page's colours and background: one you drew (see "Theme"), or `{design, seed}`, a ready design the build stored. Left out: the build picks one at random and stores it here, except for a page that people already have, which keeps its look. |
 | `ending` | warned | `{picture: {svg, alt}, starts, hearBack: {by, source}}`, the last screen. `picture` (warned when missing): a drawing under the rules of the `svg` visual, ≤ 20,000 chars, `alt` ≤ 160; it may not name the audience. `starts` ≤ 240 chars; naming a day there is a warning. `hearBack.by` is `YYYY-MM-DD` and needs a `source`, which stays out of the page; without `hearBack`, or once the day has passed, the page says the author will be in touch. |
@@ -92,7 +92,8 @@ puts "Then:" in front). Put it last.
 
 ## Limits
 
-- At most 40 cards per page (`qw build` refuses more: split into rounds).
+- Any number of cards; above 40, and for texts over the lengths given here, `qw build` prints a hint. Only the
+  picture's own limits are refused.
 - Page over 150 KB without its sounds and theme builds with a warning (usually a large `data:image`).
 
 ## Saved answer (what `collect` reads)
@@ -111,8 +112,9 @@ the page tells the reader what is noted.
 
 ## Round picture and sounds
 
-`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and one of the sound sets in `page/sounds.mjs` (`wood`,
+`qw build` picks one of `sky`, `skyline`, `garden`, `sea`, `air`, `forest` and one of the sound sets in `page/sounds.mjs` (`wood`,
 `toys`, `synth`) at random, and writes `{slug, audience, picture, sounds, theme, at}` to `<dir>/round-picture.json`. A
 rebuild of the same slug keeps both. A new page never gets what the last page on this computer had; while others are
 left, it also avoids this `audience`'s last ones and `lastRound.picture`. The last 50 pages are in `used.json` in
 the plugin's data folder. There is nothing to choose and nothing to ask the user.
+From 16 cards on, with two or more sections, each section has a picture: the picked one first, then the next in this list.

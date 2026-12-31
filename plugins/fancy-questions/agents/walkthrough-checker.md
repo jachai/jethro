@@ -33,7 +33,7 @@ Checks (stop a check at its first failure and move on):
    doc in collection `visits`: check that it is there (`firstOpened`, `lastOpened`, `lastCard`), and delete it last,
    after the page's tab is closed.
 6. **An answer does something:** after a pick the option carries the "Decided" stamp ("To discuss" on the discuss
-   one), `.then` shows that option's line, and `#picture` shows one more piece and `#receipt` the answer.
+   one), `.then` shows that option's line, `#picture` in the band on top shows one more piece (`#scenenum` counts it), and `#receipt` the answer.
 7. **Ending:** with every card answered, the last screen shows `.kind` facts that are true for what you did, the
    `.surprise` picture with its alt text (fits, nothing cut off, both themes; still with `#reduce-motion` in the
    URL) and `#starts` with a date only if `page.json` has `ending.hearBack`. With one card open there is no picture

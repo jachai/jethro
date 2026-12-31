@@ -21,9 +21,14 @@ const PAIRS = [
   ['accent', ['surface', 'surface2', 'accentSoft']],
   ['yes', ['surface', 'yesSoft', 'accentSoft']], ['no', ['surface', 'surface2', 'noSoft']], ['discuss', ['surface', 'surface2', 'discussSoft']],
   ['accentInk', ['accent']],
+  ['fg', ['water']], ['nightInk', ['night']], // the words on the band on top
 ];
+// The band's own grounds, mixed the way page/template.html mixes them (--pic-water, --night, --night-ink).
+const bandColours = c => ({ water: mix(c.accent, c.accentSoft, .14), night: mix(c.accent, '#0F1830', .24), nightInk: '#F3F6FF' });
 
 const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+
+const mix = (a, b, share) => { const other = channels(b); return '#' + channels(a).map((v, i) => Math.round(v * share + other[i] * (1 - share)).toString(16).padStart(2, '0')).join(''); };
 
 function luminance(hex) {
   const [r, g, b] = channels(hex).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
@@ -77,6 +82,7 @@ function checkColours(theme, w, E) {
     if (!Array.isArray(given.art) || given.art.length > MAX_ART || given.art.some(c => !HEX.test(c))) E(w, `${mode}.art must be a list of at most ${MAX_ART} #rrggbb colours`);
     else if (used > given.art.length) E(w, `the drawing uses --art-${used} but ${mode}.art has ${given.art.length} colours`);
     if (bad.length) { E(w, `${mode} needs #rrggbb colours for ${bad.join(', ')}`); continue; }
+    Object.assign(colours, bandColours(colours));
     for (const [ink, grounds] of PAIRS) for (const ground of grounds) {
       const ratio = contrast(colours[ink], colours[ground]);
       if (ratio < 4.5) E(w, `${mode}: ${ink} on ${ground} is ${ratio.toFixed(2)} to 1; it needs 4.5`);
@@ -130,15 +136,11 @@ export function rollTheme(recent) {
 const LAYOUT = `
 .art{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
 .art svg{display:block;width:100%;height:100%}
-.bar{background:var(--surface);padding-inline:16px;border-radius:0 0 16px 16px;box-shadow:var(--shadow)}
-body::before{background:var(--surface)}
-main{margin-top:22px}
-@media (max-width:700px){main{margin-top:84px}}
+main{margin-top:14px}
 .shell{padding-bottom:clamp(90px,20vh,190px)}
 .picturebox,.visitline,.page-dates{background:var(--surface);border-radius:14px}
 .picturebox{padding:10px;box-shadow:var(--shadow)}
-.picturebox{--pic-line:color-mix(in srgb,var(--accent) 40%,#8C9BBD)}
-.picture.sky{background:color-mix(in srgb,var(--accent) 24%,#0F1830)}
+:root{--pic-line:color-mix(in srgb,var(--accent) 40%,#8C9BBD)}
 .visitline{width:fit-content;padding:4px 12px}
 .page-dates{width:fit-content;max-width:calc(100% - 32px);margin:8px auto!important;padding:4px 12px!important}
 .toast{color:var(--surface)}
