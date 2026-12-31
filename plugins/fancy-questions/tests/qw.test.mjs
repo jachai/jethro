@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from '../scripts/lint.mjs';
@@ -66,8 +66,8 @@ test('a part without a visual builds without a warning, and draws no empty figur
 });
 test('the progress bar really hides on the opening screen', () => { assert.match(readFileSync(join(root, 'page/template.html'), 'utf8'), /\.bar\[hidden\]\{display:none\}/); });
 
-test('round picture: a rebuild keeps it; a new round never repeats the last page or this reader\'s last one', () => {
-  const parent = mkdtempSync(join(tmpdir(), 'qw-rounds-')); const used = [], readers = ['Sam', 'Ana', 'Sam', 'Ana', 'Ana', 'Sam', 'Lee', 'Sam'];
+test('round picture: a rebuild keeps it; a new round never repeats the last page or this reader\'s last one', t => {
+  const parent = mkdtempSync(join(tmpdir(), 'qw-rounds-')); t.after(() => rmSync(parent, { recursive: true, force: true })); const used = [], readers = ['Sam', 'Ana', 'Sam', 'Ana', 'Ana', 'Sam', 'Lee', 'Sam'];
   readers.forEach((audience, i) => {
     const d = join(parent, 'round-' + i); cpSync(ex, d, { recursive: true });
     if (i === 4) cpSync(join(parent, 'round-3', 'round-picture.json'), join(d, 'round-picture.json')); // a round started as a copy of the last one
@@ -82,6 +82,8 @@ test('ending lint: a date needs a source, the picture is a safe drawing that doe
   const ending = e => { const p = page(); p.ending = { ...p.ending, ...e }; return errs(card(), p); };
   assert.equal(ending({}), '');
   assert.match(ending({ hearBack: { by: '2027-01-05' } }), /hearBack\.source is required/);
+  assert.match(ending({ hearBack: { by: '2027-01-05', source: '  ' } }), /hearBack\.source is required/);
+  assert.doesNotMatch((() => { const p = page(); p.audience = 'Lin'; return errs(card(), p); })(), /names the reader/, '"blink" is not Lin');
   assert.match(ending({ hearBack: { by: '2027-02-30', source: 'x' } }), /must be a real date/);
   assert.match(ending({ picture: { alt: 'A dog', svg: '<svg viewBox="0 0 10 10"><script/></svg>' } }), /not allowed/);
   assert.match(ending({ picture: { alt: 'Sam as a dog', svg: '<svg viewBox="0 0 10 10"></svg>' } }), /names the reader/);

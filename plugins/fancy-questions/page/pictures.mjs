@@ -1,5 +1,6 @@
-/* Round pictures and the ending's surprise picture. `qw build` puts this file inside app.js (without `export`);
+/* What the page and the CLI share: the round pictures, the ending's surprise picture and its hear-back line. `qw build` puts this file inside app.js (without `export`);
    Node imports it to pick a picture and to draw the sender's preview. No DOM in here. */
+export function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 export const PICTURES = {
   sky: {name: 'night sky', piece: 'a star'},
   skyline: {name: 'skyline', piece: 'a building'},
@@ -55,6 +56,12 @@ export function pictureSVG(id, count, total, fresh){
   return `<svg viewBox="0 0 ${PIC_W} ${PIC_H}" role="img" aria-label="This round's picture: a ${PICTURES[id].name}${complete ? ', complete' : ', still growing'}">${pictureGround[id]}${complete ? `<g${fresh ? ' class="fresh"' : ''}>${pictureFinish[id]}</g>` : ''}${pieces}</svg>`;
 }
 /* The surprise at the end: the page's own drawing (checked by lint) with its alt text. */
-export function surpriseHTML(picture, esc){
+export function surpriseHTML(picture){
   return `<figure class="surprise" role="img" aria-label="${esc(picture.alt)}"><div aria-hidden="true">${picture.svg}</div></figure>`;
 }
+/* A date only when the page was built with one that has not passed; otherwise no promise of a day. */
+export function hearBackText(by, today, author){
+  const who=author.charAt(0).toUpperCase()+author.slice(1);
+  return by&&by>=today ? `You hear back from ${author} by ${new Date(by+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}.` : `${who} will be in touch.`;
+}
+export const localDay = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

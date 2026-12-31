@@ -18,11 +18,14 @@ conversation). Data dir: the one whose `state.md` names this URL; otherwise `wal
    reader: `{firstOpened, lastOpened, lastCard, lastCardNumber, cards, owner}`. Leave out docs with
    `owner: true` (the sender's own checks). It is never an answer. Say it per reader in one line: "Opened first
    <time>, last <time>, reached question <lastCardNumber> of <cards>" (`lastCardNumber` 0: "saw only the
-   overview"). **No record** means never opened OR not allowed to answer (Viewer, Commenter, from outside): say
-   both, never just "not opened".
+   overview"). **No record** most likely means never opened OR not allowed to answer (Viewer, Commenter, from outside): say
+   both, never just "not opened"; the note itself can also fail on a bad connection, so with answers from that reader
+   say only that the opening wasn't recorded. A page built before 0.4.0 keeps no such record: say that, and conclude
+   nothing from it.
    **Zero answers:** if there are no records and `state.md` says `shared:` more than 4 hours ago (or the user
    says the reader "filled it in"), look at the opened record first. A reader with a record could write, so they
-   opened the page and stopped: say how far they got. With no record, say so plainly first: "0 answers saved <N> hours after sharing, and no
+   opened the page and stopped: say how far they got. On a page from before 0.4.0, skip the record and say only that no answers were saved.
+   With no record, say so plainly first: "0 answers saved <N> hours after sharing, and no
    sign that the page was opened by someone who can answer. If the reader did open it, it
    was probably shared at Viewer or Commenter level, so every save was refused and kept only in the reader's
    browser." Then suggest: ask <reader> to open the page, tap **Copy all my answers**, and paste the text in

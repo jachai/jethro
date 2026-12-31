@@ -21,22 +21,24 @@ try{ const raw=localStorage.getItem(LS); if(raw) Object.assign(answers, JSON.par
 function persistLocal(){ try{ localStorage.setItem(LS, JSON.stringify(answers)); localStorage.setItem(LSPOS,String(idx)); localStorage.setItem(LSCLOCK, JSON.stringify(clock)); }catch(e){} }
 
 /* ---------- answering time ----------
-   Counts only while a card is open and the page is in view. A stretch of AWAY_MS without any input, or with the
-   page hidden, is time away: never counted, and the round was then not done in one go. */
+   Counts only while a card is open and the page is in view. A stretch of AWAY_MS with the page hidden is time away:
+   never counted, and the round was then not done in one go; the same goes for a page closed mid-round. The same
+   stretch in view without any input is reading or time away, nobody knows which: no time is claimed after it. */
 const AWAY_MS = 180000;
-const clock = {ms:0, away:false, at:0, ids:[]};
+const clock = {ms:0, away:false, unsure:false, at:0, ids:[]};
 try{ Object.assign(clock, JSON.parse(localStorage.getItem(LSCLOCK)||'{}')); }catch(e){}
 let hiddenNow = true; /* until boot: the time since the last visit is time away */
 function tick(){
   const now=Date.now(), gap=clock.at?now-clock.at:0; clock.at=now;
-  if(gap>AWAY_MS){ if(clock.ms>0&&answered()<TOTAL) clock.away=true; }
+  if(gap>AWAY_MS){ if(answered()<TOTAL){ if(clock.ms>0) clock.away=true; if(!hiddenNow&&idx>=1&&idx<=TOTAL) clock.unsure=true; } }
   else if(!hiddenNow&&idx>=1&&idx<=TOTAL) clock.ms+=gap;
   return gap;
 }
 function watchClock(){
+  if(clock.ms>0&&answered()<TOTAL) clock.away=true;
   tick(); hiddenNow=!!document.hidden;
   ['pointerdown','pointermove','keydown','input','scroll'].forEach(t=>document.addEventListener(t,tick,{passive:true,capture:true}));
-  document.addEventListener('visibilitychange',()=>{ const gap=tick(); hiddenNow=!!document.hidden; persistLocal(); if(!hiddenNow&&gap>AWAY_MS){ openedAt=new Date().toISOString(); noteVisit(); } });
+  document.addEventListener('visibilitychange',()=>{ const gap=tick(); hiddenNow=!!document.hidden; persistLocal(); if(hiddenNow) flushVisit(); else if(gap>AWAY_MS){ openedAt=new Date().toISOString(); noteVisit(); } });
 }
 
 const $ = id => document.getElementById(id);
@@ -58,7 +60,6 @@ function paintBroken(loud){
   setSave('local','NOT sent to '+AUTHOR);
   if(loud) toast('Not sent to '+AUTHOR+'. Copy all your answers.');
 }
-function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 /* A table cell: numbers and short ids never break across lines; a token too long for a phone (a record id, a
    range) breaks after its own - – — / first, and inside a piece only when that piece is long too. */
 function cellHTML(s){
@@ -245,30 +246,33 @@ function paintDecision(el,q){
 }
 
 /* ---------- the round's picture (inside the card, above the buttons) and the receipt under the card ---------- */
+/* Held here: the picture moves from screen to screen, and between two of them it is not in the document. */
+const pictureBox = $('picturebox'), pictureEl = $('picture'), captionEl = $('picturecap');
 const PICTURE_SLOT = '<div data-picture></div>';
 const RECEIPT_SHOWN = 3;
 let drawnPieces = null, receiptKey = '';
 function paintRound(){
-  const count=answered(), kind=PICTURES[DATA.picture];
+  const given=ALLQ.filter(done1), count=given.length, total=ALLQ.length, kind=PICTURES[DATA.picture];
   $('round').hidden = count===0||idx>TOTAL;
-  $('picture').className='picture '+DATA.picture;
-  if(count!==drawnPieces){ $('picture').innerHTML=pictureSVG(DATA.picture, count, TOTAL, drawnPieces!==null&&count>drawnPieces);
-    $('picturecap').textContent = count===TOTAL?`Your ${kind.name} is complete.`:`Each answer adds ${kind.piece}.`; }
-  const newest=Q.filter(isDone).sort((a,b)=>decidedAt(b).localeCompare(decidedAt(a)));
-  const key=JSON.stringify(newest.map(q=>[q.id, choiceNames(q)]));
-  if(key!==receiptKey){ const line=q=>`<li><span>${esc(q.short)}</span><b>${esc(choiceNames(q))}</b></li>`, older=newest.slice(RECEIPT_SHOWN);
+  pictureEl.className='picture '+DATA.picture;
+  if(count!==drawnPieces){ pictureEl.innerHTML=pictureSVG(DATA.picture, count, total, drawnPieces!==null&&count>drawnPieces);
+    captionEl.textContent = count===total?`Your ${kind.name} is complete.`:`Each answer adds ${kind.piece}.`; }
+  const newest=given.sort((a,b)=>(answers[b.id].at||'').localeCompare(answers[a.id].at||''));
+  const key=JSON.stringify(newest.map(q=>[q.id, choiceName(q)]));
+  if(key!==receiptKey){ const line=q=>`<li><span>${esc(receiptName(q))}</span><b>${esc(choiceName(q))}</b></li>`, older=newest.slice(RECEIPT_SHOWN);
     $('receipt').innerHTML = `<ul${drawnPieces!==null&&count>drawnPieces?' class="grew"':''}>${newest.slice(0,RECEIPT_SHOWN).map(line).join('')}</ul>${older.length?`<details><summary>${older.length} more</summary><ul>${older.map(line).join('')}</ul></details>`:''}`; }
   drawnPieces=count; receiptKey=key;
 }
-const decidedAt = q => parts(q).map(x=>answers[x.id].at||'').sort().pop();
-const choiceNames = q => parts(q).map(x=>(optOf(x, answers[x.id])||{}).name||'').join(' / ');
+const choiceName = q => (optOf(q, answers[q.id])||{}).name||'';
+/* A question with parts gives one line per part. */
+const receiptName = q => { const c=Q.find(x=>parts(x).includes(q)), p=parts(c).indexOf(q); return c.short+(p?` (part ${p+1})`:''); };
 
 /* ---------- the ending ---------- */
 /* Pure. At most three true, kind facts. Time and "one go" only when every answer was given and timed in this
    browser; nothing here ever says that something is slow, late or missing. */
 function endingFacts(f){
   const complete=f.done===f.total, spent=Math.max(1,Math.round(f.ms/60000)), out=[];
-  if(complete&&f.timed&&f.ms>0&&(f.ms<60000||spent<f.estimate)) out.push(`Done in ${f.ms<60000?'under a minute':'about '+plural(spent,'minute')}. We had guessed ${plural(f.estimate,'minute')}.`);
+  if(complete&&f.timed&&!f.unsure&&f.ms>0&&(f.ms<60000||spent<f.estimate)) out.push(`Done in ${f.ms<60000?'under a minute':'about '+plural(spent,'minute')}. We had guessed ${plural(f.estimate,'minute')}.`);
   if(f.notes) out.push(`You wrote ${plural(f.notes,'note')} in your own words.`);
   if(f.own) out.push(`On ${plural(f.own,'question')} you saw it differently from us. That is why we asked you.`);
   if(complete&&f.timed&&!f.away&&f.total>1) out.push('All in one go, from the first question to the last.');
@@ -279,30 +283,33 @@ function endingFacts(f){
 function endingInput(){
   const mine=ALLQ.filter(q=>answers[q.id]&&(clock.ids.includes(q.id)||(meId&&answers[q.id].by===meId)));
   const picked=mine.map(q=>optOf(q, answers[q.id])).filter(Boolean);
-  return {done:answered(), total:TOTAL, ms:clock.ms, estimate:minutes(TOTAL), timed:ALLQ.every(q=>clock.ids.includes(q.id)), away:clock.away,
+  return {done:answered(), total:TOTAL, ms:clock.ms, estimate:minutes(TOTAL), timed:ALLQ.every(q=>clock.ids.includes(q.id)), away:clock.away, unsure:clock.unsure,
     notes:mine.filter(q=>answers[q.id].note).length, own:picked.filter(o=>!o.recommended&&o.tone!=='discuss').length, talk:picked.filter(o=>o.tone==='discuss').length};
 }
-/* Pure. A date only when the page was built with one that has not passed; otherwise no promise of a day. */
-function hearBackText(by, today){
-  const who=AUTHOR.charAt(0).toUpperCase()+AUTHOR.slice(1);
-  return by&&by>=today ? `You hear back from ${AUTHOR} by ${new Date(by+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}.` : `${who} will be in touch.`;
-}
-const localDay = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 function endingHTML(){
   const ending=PAGE.ending||{}, facts=endingFacts(endingInput()), complete=answered()===TOTAL, thens=ALLQ.map(thenOf).filter(Boolean);
   const more=thens.length-THENS_SHOWN;
   return `${facts.length?`<ul class="kind">${facts.map((f,i)=>`<li style="--i:${i}">${esc(f)}</li>`).join('')}</ul>`:''}
-  ${complete&&ending.picture?surpriseHTML(ending.picture, esc):''}
-  ${complete?`<section class="starts" id="starts"${broken.size?' hidden':''}><h3>What starts now</h3>
-    <p>${esc(ending.starts||`Your answers are with ${AUTHOR}.`)}</p>
+  ${complete&&ending.picture?surpriseHTML(ending.picture):''}
+  ${complete||thens.length?`<section class="starts" id="starts"${delivery()==='ok'?'':' hidden'}><h3>${complete?'What starts now':'What your answers so far start'}</h3>
+    ${complete?`<p>${esc(ending.starts||`Your answers are with ${AUTHOR}.`)}</p>`:''}
     ${thens.length?`<ul>${thens.slice(0,THENS_SHOWN).map(t=>`<li>${esc(t)}</li>`).join('')}${more>0?`<li>and ${more} more, one for each answer below</li>`:''}</ul>`:''}
-    <p><b>${esc(hearBackText((ending.hearBack||{}).by, localDay(new Date())))}</b></p></section>`:''}`;
+    <p><b>${esc(hearBackText(complete?(ending.hearBack||{}).by:'', localDay(new Date()), AUTHOR))}</b></p></section>`:''}`;
 }
 const THENS_SHOWN = 6;
-/* A save can fail after the last screen is up: then nothing "starts now" until the answers are sent. */
-function paintEndingNote(){ const s=$('starts'), l=$('sumlead'); if(s) s.hidden=broken.size>0; if(l) l.textContent=summaryLead(); }
+/* Nothing "starts now" until the store holds every answer as it is on this screen. `stored` keeps the time stamp of
+   the version the store is known to hold; an answer that was refused before a reload is only in this browser. */
+const stored={}; let storeRead=false;
+function delivery(){
+  if(broken.size) return 'failed';
+  if(ALLQ.every(q=>!done1(q)||stored[q.id]===answers[q.id].at)) return 'ok';
+  return !storeRead||Object.values(writing).some(Boolean) ? 'checking' : 'failed';
+}
+function paintEndingNote(){ const s=$('starts'), l=$('sumlead'); if(s) s.hidden=delivery()!=='ok'; if(l) l.textContent=summaryLead(); }
 function summaryLead(){
-  if(broken.size) return `Your answers are NOT reaching ${AUTHOR} yet. Copy them below and send them in Slack or email.`;
+  const state=delivery();
+  if(state==='failed') return `Not every answer has reached ${AUTHOR}. Copy them below and send them in Slack or email.`;
+  if(state==='checking') return 'One moment, saving your answers.';
   return answered()===TOTAL ? PAGE.thanks||'Everything is saved on this page.' : 'Everything picked so far is already saved. Tap “answer” on a row to add one whenever it suits you.';
 }
 function rows(){ return Q.flatMap((c,k)=>parts(c).map((q,pi)=>[q,k,pi,c])); }
@@ -463,7 +470,6 @@ function toggleSound(){ muted=!muted; try{ localStorage.setItem(SND, muted?'off'
 { const b=$('snd'); if(b){ paintSound(); b.addEventListener('click', toggleSound); } }
 
 /* ---------- interaction ---------- */
-const pictureBox = $('picturebox');
 function wire(el){
   const slot=el.querySelector('[data-picture]'); if(slot){ pictureBox.hidden=false; slot.appendChild(pictureBox); }
   el.querySelectorAll('[data-go]').forEach(b=>{ b.addEventListener('click',()=>go(+b.dataset.go));
@@ -544,9 +550,9 @@ async function save(qid){
   if(!db){ fail(broken.size?[...broken][0]:'nodb'); return; }
   if(writing[qid]){ queued[qid]=true; return; }
   writing[qid]=true; setSave('busy','Saving…');
-  try{ const r=Object.assign({},answers[qid]); delete r.synced; await db.doc('answers/'+qid).set(r); heal('write','slow'); if(!broken.size) setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }
+  try{ const r=Object.assign({},answers[qid]); delete r.synced; await db.doc('answers/'+qid).set(r); stored[qid]=r.at; heal('write','slow'); if(!broken.size) setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }
   catch(e){ console.warn('save failed', e); fail(canWrite===false ? 'perm' : saveFailReason(e, canWrite)); }
-  writing[qid]=false; if(queued[qid]){ queued[qid]=false; if(answers[qid]) save(qid); }
+  writing[qid]=false; paintEndingNote(); if(queued[qid]){ queued[qid]=false; if(answers[qid]) save(qid); }
 }
 async function copyAnswers(){
   const txt=answersText(); const box=$('copybox'); if(box) box.value=txt;
@@ -567,22 +573,27 @@ document.addEventListener('keydown',e=>{
    when this reader first and last opened the page and the furthest question they reached. A reader who may not
    write gets no record and no message. */
 const VISIT_DELAY_MS = 1200;
-let openedAt = new Date().toISOString(), furthest = 0, isOwner = false, visit = null, visitTimer, visitBusy = false;
+let openedAt = new Date().toISOString(), furthest = 0, ownerCheck = Promise.resolve(false), visit = null, visitTimer = 0, visitBusy = false;
 function noteVisit(){
   if(idx<=TOTAL) furthest=Math.max(furthest,idx);
   if(!db||!meId||canWrite===false) return;
   const line=$('visitline'); if(line){ line.textContent=`So ${AUTHOR} knows where you are, this page notes when you first and last opened it and the furthest question you reached.`; line.hidden=false; }
-  clearTimeout(visitTimer); visitTimer=setTimeout(writeVisit, VISIT_DELAY_MS);
+  if(!visitTimer) visitTimer=setTimeout(writeVisit, visit||visitBusy?VISIT_DELAY_MS:0);
 }
+function flushVisit(){ if(visitTimer) writeVisit(); }
 async function writeVisit(){
+  clearTimeout(visitTimer); visitTimer=0;
   if(visitBusy){ noteVisit(); return; }
   visitBusy=true;
   try{
     const ref=db.doc('visits/'+meId);
-    if(!visit){ const s=await ref.get(); if(s.exists) visit=s.data(); else if(s.metadata.fromCache) throw new Error('not known yet if this reader has a record'); }
-    const old=visit||{firstOpened:openedAt, lastCardNumber:0}, reached=Math.max(old.lastCardNumber, furthest);
-    const now={v:1, page:PAGE.slug, by:meId, owner:isOwner, firstOpened:old.firstOpened, lastOpened:openedAt, lastCard:reached?Q[reached-1].id:'', lastCardNumber:reached, cards:TOTAL};
-    if(!visit||visit.lastOpened!==now.lastOpened||visit.lastCardNumber!==reached){ await ref.set(now); visit=now; }
+    const s=await ref.get(); /* every time: another tab of this reader may have written since */
+    if(!s.exists&&s.metadata.fromCache) throw new Error('not known yet if this reader has a record');
+    const old=s.exists?s.data():{firstOpened:openedAt, lastOpened:'', lastCardNumber:0}, reached=Math.max(old.lastCardNumber, furthest);
+    const opened=openedAt>old.lastOpened?openedAt:old.lastOpened;
+    const now={v:1, page:PAGE.slug, by:meId, owner:await ownerCheck, firstOpened:old.firstOpened<openedAt?old.firstOpened:openedAt, lastOpened:opened, lastCard:reached?Q[reached-1].id:'', lastCardNumber:reached, cards:TOTAL};
+    if(!s.exists||old.lastOpened!==opened||old.lastCardNumber!==reached) await ref.set(now);
+    visit=now;
   }catch(e){ /* silent on purpose: the reader's answers don't depend on this record */ }
   visitBusy=false;
 }
@@ -596,18 +607,20 @@ async function boot(){
   try{
     const [d,u]=await Promise.all([claude.use('db'), claude.use('user')]);
     db=d; user=u;
-    if(u){ try{ meId=await u.id(); }catch(e){} try{ const c=await u.can('data.write'); canWrite=(c===true||c===false)?c:null; if(canWrite===false) fail('perm',1); }catch(e){} try{ isOwner=!!(await u.isOwner()); }catch(e){} }
+    if(u){ try{ meId=await u.id(); }catch(e){} try{ const c=await u.can('data.write'); canWrite=(c===true||c===false)?c:null; if(canWrite===false) fail('perm',1); }catch(e){} ownerCheck=Promise.resolve().then(()=>u.isOwner()).then(Boolean, ()=>false); }
     if(!db){ fail('nodb',1); return; }
     noteVisit();
     let first=true; const timer=setTimeout(()=>{ if(first) fail('slow',1); },10000);
     db.collection('answers').onSnapshot(snap=>{
       clearTimeout(timer); if(first) heal('slow','listener'); let changed=false;
       snap.docs.forEach(d=>{ const r=d.data(); if(!r||!r.qid) return; const cur=answers[r.qid];
-        if(!cur || (r.at||'')>(cur.at||'')){ answers[r.qid]=r; changed=true; } });
+        if(!snap.metadata.fromCache) stored[r.qid]=r.at;
+        if(!cur || (r.at||'')>(cur.at||'')){ answers[r.qid]=r; changed=true; clock.ids=clock.ids.filter(id=>id!==r.qid); /* given elsewhere: not timed here */ } });
       const ids=new Set(snap.docs.map(d=>d.id));
       if(!snap.metadata.fromCache) Object.keys(answers).forEach(k=>{ if(!ids.has(k) && answers[k].synced){ delete answers[k]; changed=true; } });
       snap.docs.forEach(d=>{ const r=answers[d.id]; if(r) r.synced=true; });
-      first=false;
+      first=false; if(!snap.metadata.fromCache) storeRead=true;
+      paintEndingNote();
       if(changed){ persistLocal(); updateBar(); const el=stage.querySelector('.screen:not(.leaving)');
         const busy=document.activeElement&&document.activeElement.matches('textarea,input');
         if(!busy){ if(idx>TOTAL||idx===0) render(1); else if(el){ const y=window.scrollY; el.innerHTML=questionHTML(Q[idx-1]); el.classList.add('ready'); wire(el); window.scrollTo(0,y);} } }

@@ -60,7 +60,8 @@ merged in file-name order.
 | `picks` | | "Tick some": `{label, items[] \| groups[{name, items[]}], min, hint?, always?}`. Items are strings or `{value, label?, detail?}`; values unique. `min` defaults to 1: picking the option with fewer ticks shows "Tick at least N" and does not save. `always: true` (one option per question) shows the switches without picking first; ticking one selects the option, unticking all deletes the answer. Use `groups` for long lists (collapsible, with counts). |
 
 `{"tone": "discuss"}` alone expands to id `discuss`, "Let's discuss", "Park it for a call (with discussWith)",
-"Nothing changes until we talk." and "Then: this one stays open until you have talked it through." Put it last.
+"Nothing changes until we talk." and the `then` value "this one stays open until you have talked it through." (the page
+puts "Then:" in front). Put it last.
 
 ## Text rules (every string)
 

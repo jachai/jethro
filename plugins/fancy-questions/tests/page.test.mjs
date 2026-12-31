@@ -279,12 +279,20 @@ test('ending facts: only true and kind ones; a slow, interrupted, untimed or par
   assert.equal(T.endingFacts(facts({ notes: 1, own: 1, talk: 1 })).length, 3);
   assert.equal(said({ done: 0 }), '');
 });
-test('answering time: a long quiet stretch is time away, not answering time', async () => {
+test('answering time: a long time with the page hidden is not counted; a long quiet stretch in view claims no time', async () => {
   let t = 1e12; class Clock extends Date { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }
-  const p = await run({ now: Clock });
-  p.T.go(1); t += 20000; p.T.pick(0, 0); t += 3600000; p.T.go(2); t += 20000; p.T.pick(0, 0); p.T.pick(0, 1);
-  const html = p.T.endingHTML();
-  assert.match(html, /Done in under a minute/); assert.doesNotMatch(html, /one go/);
+  const round = async hide => {
+    const p = await run({ now: Clock }), show = hidden => { p.document.hidden = hidden; p.handlers.visibilitychange.forEach(h => h()); };
+    p.T.go(1); t += 20000; p.T.pick(0, 0);
+    if (hide) show(true);
+    t += 3600000;
+    if (hide) show(false);
+    p.T.go(2); t += 20000; p.T.pick(0, 0); p.T.pick(0, 1);
+    return p.T.endingHTML();
+  };
+  const hidden = await round(true), quiet = await round(false);
+  assert.match(hidden, /Done in under a minute/); assert.doesNotMatch(hidden, /one go/);
+  assert.doesNotMatch(quiet, /Done in|one go/);
 });
 test('the ending names what the picked options start, and no day unless a date was given and has not passed', async () => {
   const p = await run();
@@ -294,8 +302,8 @@ test('the ending names what the picked options start, and no day unless a date w
   const html = p.T.endingHTML();
   assert.match(html, /class="surprise"/); assert.match(html, /late fee goes into the billing rules/); assert.match(html, /email says &quot;a crew&quot;/); assert.doesNotMatch(html, /names the crew/);
   assert.match(html, /Sam will be in touch\./);
-  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-05'), 'You hear back from Sam by Tuesday, January 5.');
-  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-06'), 'Sam will be in touch.');
+  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-05', 'Sam'), 'You hear back from Sam by Tuesday, January 5.');
+  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-06', 'Sam'), 'Sam will be in touch.');
 });
 test('the "Then" line opens below the tick boxes, so a tick never moves the next box under the finger', async () => {
   const p = await run();
@@ -307,6 +315,16 @@ test('answers that do not reach the author: the ending promises nothing', async 
   const p = await run({ db: 'refuse' });
   await pickFirst(p); p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1); await new Promise(r => setTimeout(r, 10));
   assert.match(p.T.endingHTML(), /id="starts" hidden/);
+});
+test('answers that were refused before a reload are only in this browser: the ending promises nothing', async () => {
+  const kept = Object.fromEntries(['q-fee', 'q-route', 'q-route-b'].map(qid => [qid, { qid, optionId: 'x', at: '2026-11-15T10:00:00Z' }]));
+  const p = await run({ stored: kept });
+  assert.match(p.T.endingHTML(), /id="starts" hidden/); assert.match(p.T.summaryHTML(), /Not every answer has reached Sam/);
+});
+test('opened record: an older tab does not turn back what a newer one wrote', async () => {
+  const p = await run({ visit: { firstOpened: '2026-12-01T08:00:00.000Z', lastOpened: '2999-01-01T00:00:00.000Z', lastCard: 'q-route', lastCardNumber: 2 } });
+  p.T.go(1); await new Promise(r => setTimeout(r, 20));
+  assert.equal(p.visits.length, 0);
 });
 test('opened record: kept apart from the answers, first opened stays, the furthest card counts', async () => {
   const p = await run({ visit: { firstOpened: '2026-12-01T08:00:00.000Z', lastOpened: '2026-12-01T08:00:00.000Z', lastCard: 'q-fee', lastCardNumber: 1 } });

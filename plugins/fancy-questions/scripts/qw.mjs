@@ -10,13 +10,12 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { load, check, CONTEXT_LABELS } from './lint.mjs';
-import { PICTURES, surpriseHTML } from '../page/pictures.js';
+import { PICTURES, esc, hearBackText, localDay, surpriseHTML } from '../page/pictures.mjs';
 
 export const VERSION = '0.4.0';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const PICTURE_FILE = 'round-picture.json';
-const escapeHTML = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function readPicture(dir) {
   try { const r = JSON.parse(readFileSync(join(dir, PICTURE_FILE), 'utf8')); return Object.hasOwn(PICTURES, r.picture) ? r : null; } catch { return null; }
@@ -24,7 +23,7 @@ function readPicture(dir) {
 
 // A rebuild keeps its picture. A new round takes the one used longest ago in the walkthroughs next to it, never
 // the last page's, never this reader's last one, never lastRound.picture.
-export function choosePicture(dir, page) {
+function choosePicture(dir, page) {
   const own = readPicture(dir);
   if (own && own.slug === page.slug) return own.picture;
   const parent = dirname(resolve(dir));
@@ -47,9 +46,9 @@ export function build(dir) {
   const data = { page, cards, contextLabels: CONTEXT_LABELS, picture: choosePicture(dir, page) };
   const json = JSON.stringify(data).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
   const app = readFileSync(join(ROOT, 'page', 'app.js'), 'utf8')
-    .replace('/*QW_PICTURES*/', () => readFileSync(join(ROOT, 'page', 'pictures.js'), 'utf8').replace(/^export /gm, ''))
+    .replace('/*QW_PICTURES*/', () => readFileSync(join(ROOT, 'page', 'pictures.mjs'), 'utf8').replace(/^export /gm, ''))
     .replace('/*QW_DATA*/null', () => json);
-  const title = escapeHTML(page.title);
+  const title = esc(page.title);
   const html = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').replace('/*QW_TITLE*/', () => title).replace('/*QW_APP*/', () => app);
   return { errors, warnings, html, app, data };
 }
@@ -67,8 +66,8 @@ function endingPreview(data) {
   const { picture, starts = '', hearBack } = data.page.ending || {};
   if (!picture) return null;
   const style = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').match(/<style>[\s\S]*?<\/style>/)[0];
-  const frame = theme => `<iframe title="${theme}" style="border:0;width:min(420px,100%);height:520px" srcdoc="${escapeHTML(`<html data-theme="${theme}">${style}<body style="padding:16px">${surpriseHTML(picture, escapeHTML)}</body></html>`)}"></iframe>`;
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Ending preview</title><body style="font:16px system-ui;margin:16px"><p>${escapeHTML(picture.alt)}</p>${frame('light')}${frame('dark')}<p>${escapeHTML(starts)}</p><p>${hearBack ? `Hears back by ${hearBack.by}` : 'No date: the page says the sender will be in touch'}</p></body>`;
+  const frame = theme => `<iframe title="${theme}" style="border:0;width:min(420px,100%);height:520px" srcdoc="${esc(`<html data-theme="${theme}">${style}<body style="padding:16px">${surpriseHTML(picture)}</body></html>`)}"></iframe>`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Ending preview</title><body style="font:16px system-ui;margin:16px"><p>${esc(picture.alt)}</p>${frame('light')}${frame('dark')}<p>${esc(starts)}</p><p>${esc(hearBackText(hearBack?.by, localDay(new Date()), data.page.author || 'the author'))}</p></body>`;
 }
 
 function report(r) {

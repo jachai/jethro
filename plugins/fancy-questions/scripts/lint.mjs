@@ -2,7 +2,7 @@
 // This file IS the schema (one source of truth); reference/schema.md documents it.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { PICTURES } from '../page/pictures.js';
+import { PICTURES } from '../page/pictures.mjs';
 
 export const MAX_CARDS = 40;
 export const KINDS = ['bars', 'split', 'flow', 'tree', 'beforeAfter', 'steps', 'table', 'image', 'pair', 'stack', 'svg'];
@@ -69,6 +69,7 @@ export function check(page, cards) {
   if (cards.length > MAX_CARDS) E('cards', `${cards.length} cards; one page holds at most ${MAX_CARDS}. Split into rounds (one page per round).`);
   if (!cards.length) E('cards', 'no cards');
   const seen = new Map();
+  let noThen = 0;
   const checkQ = (q, where, isPart) => {
     if (!q || typeof q !== 'object') { E(where, 'not an object'); return; }
     if (!ID.test(q.id || '')) E(where, 'id is required (letters, digits, - _ .); it is the saved-answer key, never reuse it for another question');
@@ -112,6 +113,7 @@ export function check(page, cards) {
       if (!ID.test(o.id || '')) E(ow, 'id is required'); else if (ids.has(o.id)) E(ow, `duplicate option id ${o.id}`); else ids.add(o.id);
       if (!TONES.includes(o.tone)) E(ow, `tone must be one of ${TONES.join(', ')}`);
       str(o.name, ow, 'name'); str(o.sub, ow, 'sub');
+      if (!o.then) noThen++;
       if (str(o.then, ow, 'then', false) && /^then\b/i.test(o.then)) E(ow, 'then must not start with "Then"; the page adds it');
       if (o.impact != null) { if (typeof o.impact !== 'string') E(ow, 'impact must be a string'); else { if (/<(?!\/?(b|i|em|strong)>)/i.test(o.impact)) E(ow, 'impact may only use <b> <i> <em> <strong>'); str(o.impact.replace(/<[^>]+>/g, ''), ow, 'impact'); } }
       if (o.picks) {
@@ -138,7 +140,6 @@ export function check(page, cards) {
       else c.parts.forEach((p, j) => checkQ(p, `${where} parts[${j}]`, true));
     }
   });
-  const noThen = cards.flatMap(c => c ? [c, ...(Array.isArray(c.parts) ? c.parts : [])] : []).flatMap(q => q && Array.isArray(q.options) ? q.options : []).filter(o => !o.then).length;
   if (noThen) W('cards', `${noThen} option(s) have no then line (what happens now because of that answer)`);
   const urg = cards.filter(c => c && c.urgent).length;
   if (urg && urg === cards.length && cards.length > 1) W('cards', 'every card is urgent; mark only the ones that block something');
@@ -155,16 +156,17 @@ function checkEnding(page, str, E, W) {
     const { by, source } = ending.hearBack || {};
     const day = new Date(`${by}T12:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(by || '') || isNaN(day) || day.toISOString().slice(0, 10) !== by) E(w, 'ending.hearBack.by must be a real date, YYYY-MM-DD; leave hearBack out when no date is known');
-    str(source, w, 'ending.hearBack.source');
+    str(typeof source === 'string' ? source.trim() : source, w, 'ending.hearBack.source');
   }
   const picture = ending.picture;
   if (picture === undefined) { W(w, 'no ending.picture; the last screen has no surprise'); return; }
   if (!picture || typeof picture !== 'object') { E(w, 'ending.picture needs svg and alt'); return; }
   str(picture.alt, w, 'ending.picture.alt');
   checkSvg(picture, `${w} ending.picture`, E);
-  const drawn = `${picture.svg} ${picture.alt}`;
+  const words = `${String(picture.svg).replace(/<[^>]*>/g, ' ')} ${picture.alt}`.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ');
+  const reader = typeof page.audience === 'string' ? page.audience.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ').trim() : '';
   if (typeof picture.svg === 'string' && picture.svg.length > MAX_ENDING_SVG) E(w, `ending.picture.svg is ${picture.svg.length} chars (max ${MAX_ENDING_SVG})`);
-  if (typeof page.audience === 'string' && page.audience && drawn.toLowerCase().includes(page.audience.toLowerCase())) E(w, 'ending.picture names the reader; it must say nothing about them');
+  if (reader && ` ${words} `.includes(` ${reader} `)) E(w, 'ending.picture names the reader; it must say nothing about them');
 }
 
 function normalizeOption(o, i, page) {
