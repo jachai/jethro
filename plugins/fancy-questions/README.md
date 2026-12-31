@@ -33,7 +33,8 @@ While the jethro repo is private, the clone uses your own git credentials: run `
 
 - An answer does something: a "Decided" stamp, one "Then: …" line, and a receipt that grows under the card.
 - Each round has its own picture (night sky, skyline, garden, sea). Every answer adds a piece.
-- Each page has its own colours and background, light and dark, drawn for its subject and never close to the last few.
+- Each page has its own colours and background, light and dark, unlike the last few: drawn for its subject, or a ready
+  design with random colours and shapes.
 - The last screen has a few true, kind facts, a small surprise drawn for that page, what starts now, and when they
   hear back.
 - Short sounds follow each step, from one of three sets (wood, toys, synth), with a mute button. All recordings are

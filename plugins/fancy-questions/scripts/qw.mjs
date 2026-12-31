@@ -54,18 +54,24 @@ function alreadyOut(dir, slug) {
 
 const recentThemes = slug => readUsed().filter(r => r.slug !== slug && r.theme).slice(-RECENT).map(r => r.theme);
 
+// The folder was copied from another page, theme included: the new page gets its own.
+function copiedTheme(dir, page) {
+  const own = readChoice(dir);
+  return Boolean(page.theme && own?.theme && own.slug !== page.slug && (page.theme.design || page.theme.name) === own.theme.name);
+}
+
 // The ready design goes into page.json, so a rebuild looks the same. The rest of the file stays as it was written.
 function storeTheme(dir, chosen) {
   const file = join(dir, 'page.json'), text = readFileSync(file, 'utf8'), line = `"theme": ${JSON.stringify(chosen)}`;
-  const had = JSON.parse(text).theme !== undefined;
-  writeFileSync(file, had ? text.replace(/"theme"\s*:\s*\{[^{}]*\}/, line) : text.replace(/\s*\}\s*$/, `,\n  ${line}\n}\n`));
+  const page = JSON.parse(text);
+  writeFileSync(file, page.theme !== undefined ? JSON.stringify({ ...page, theme: chosen }, null, 2) + '\n' : text.replace(/\s*\}\s*$/, `,\n  ${line}\n}\n`));
 }
 
 // Before the page is written: chance says who makes its theme.
 function rollForPage(dir, again) {
   const { page, errors } = load(dir);
   if (!page) { report({ warnings: [], errors }); return 1; }
-  if (page.theme) { console.log('this page has its theme already'); return 0; }
+  if (page.theme && !copiedTheme(dir, page)) { console.log('this page has its theme already'); return 0; }
   if (!again && alreadyOut(dir, page.slug)) { console.log('people already have this page: it keeps its look. Only if its maker asks for a new one: qw theme <dir> --new'); return 0; }
   const recent = recentThemes(page.slug), { ready, colour } = rollTheme(recent);
   if (ready) { storeTheme(dir, ready.chosen); console.log(`ready design ${ready.theme.name}, main colour ${ready.theme.light.accent}: stored in page.json, nothing to draw`); return 0; }
@@ -78,6 +84,7 @@ export function build(dir) {
   if (le.length) return { errors: le, warnings: [] };
   const { errors, warnings } = check(page, cards);
   if (errors.length) return { errors, warnings };
+  if (copiedTheme(dir, page)) delete page.theme;
   const before = readChoice(dir);
   const plain = !page.theme && alreadyOut(dir, page.slug);
   const { theme, chosen, error } = plain ? {} : chooseTheme(page, before?.slug === page.slug ? before.theme : undefined, recentThemes(page.slug));
@@ -120,7 +127,7 @@ function report(r) {
 function main(argv) {
   const [cmd, dir, ...rest] = argv;
   if (cmd === '--version' || cmd === 'version') { console.log('qw ' + VERSION); return 0; }
-  if (!dir || !['build', 'lint', 'stats', 'ending', 'theme', 'new'].includes(cmd)) { console.error('usage: qw build|lint|stats|ending|theme|new <dir> [--out file]'); return 2; }
+  if (!dir || !['build', 'lint', 'stats', 'ending', 'theme', 'new'].includes(cmd)) { console.error('usage: qw build <dir> [--out file] | qw theme <dir> [--new] | qw lint|stats|ending|new <dir>'); return 2; }
   if (cmd === 'new') {
     if (existsSync(join(dir, 'page.json'))) { console.error(`${dir}/page.json already exists`); return 1; }
     mkdirSync(dir, { recursive: true });
@@ -145,7 +152,7 @@ function main(argv) {
   catch (e) { console.error('page script failed node --check:\n' + String(e.stderr || e.message).split('\n').slice(0, 6).join('\n')); return 1; }
   finally { try { execFileSync('rm', ['-f', tmp]); } catch {} }
   writeFileSync(out, r.html);
-  const { slug, audience } = r.data.page, chosen = readChoice(dir), fresh = chosen?.slug !== slug;
+  const { slug, audience } = r.data.page, chosen = readChoice(dir), fresh = chosen?.slug !== slug || Boolean(r.theme && !chosen.theme); // a first theme counts as a new use
   const entry = { slug, audience, picture: r.data.picture, sounds: r.data.sounds.set, theme: r.theme && themeEntry(r.theme) };
   if (fresh || chosen.picture !== entry.picture || chosen.sounds !== entry.sounds || JSON.stringify(chosen.theme) !== JSON.stringify(entry.theme)) writeFileSync(join(dir, PICTURE_FILE), JSON.stringify({ ...entry, at: new Date().toISOString() }) + '\n');
   if (r.chosen) storeTheme(dir, r.chosen);

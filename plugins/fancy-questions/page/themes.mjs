@@ -64,7 +64,13 @@ function rays(r) {
 
 function dots(r) {
   const slope = r() * 1.2 - .6, middle = 560 + r() * 320;
-  return (`<g fill="${art(2)}">${range(25, c => range(16, k => { const x = c * 60 + (k % 2) * 30, y = k * 60, size = 3 + 21 * Math.min(1, Math.pow(Math.abs(x - middle + (y - 450) * slope) / 720, 1.4)); return `<circle cx="${x}" cy="${y}" r="${n(size)}"/>`; }))}</g><g class="drift"><circle cx="${n(60 + r() * 160)}" cy="${n(180 + r() * 600)}" r="${n(120 + r() * 100)}" fill="${art(3)}"/><circle cx="${n(1230 + r() * 160)}" cy="${n(120 + r() * 640)}" r="${n(90 + r() * 90)}" fill="${art(4)}"/></g>`);
+  const dot = (c, k) => {
+    const x = c * 60 + (k % 2) * 30, y = k * 60;
+    const size = 3 + 21 * Math.min(1, Math.pow(Math.abs(x - middle + (y - 450) * slope) / 720, 1.4));
+    return `<circle cx="${x}" cy="${y}" r="${n(size)}"/>`;
+  };
+  const grid = range(25, c => range(16, k => dot(c, k)));
+  return `<g fill="${art(2)}">${grid}</g><g class="drift"><circle cx="${n(60 + r() * 160)}" cy="${n(180 + r() * 600)}" r="${n(120 + r() * 100)}" fill="${art(3)}"/><circle cx="${n(1230 + r() * 160)}" cy="${n(120 + r() * 640)}" r="${n(90 + r() * 90)}" fill="${art(4)}"/></g>`;
 }
 
 function tiles(r) {
@@ -79,7 +85,7 @@ function tiles(r) {
 function leaves(r) {
   const wide = n(44 + r() * 40), lean = r() * 24 - 12;
   const leaf = (x, y, turn, size, colour) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${size})"><path d="M0 0C-${wide} -60 -${wide} -170 0 -240C${wide} -170 ${wide} -60 0 0Z" fill="${art(colour)}"/><path d="M0 20V-205M0 -50l-26 -30M0 -50l26 -30M0 -100l-26 -30M0 -100l26 -30M0 -148l-24 -26M0 -148l24 -26" fill="none" stroke="${art(5)}" stroke-width="3.5" stroke-linecap="round"/></g>`;
-  const spray = (x, y, turn, size) => [-62, -31, 0, 31, 62].map((t, i) => leaf(x, y, n(turn + t + lean), n(size * (.85 + r() * .3)), 1 + Math.floor(r() * 4))).join('');
+  const spray = (x, y, turn, size) => [-62, -31, 0, 31, 62].map(t => leaf(x, y, n(turn + t + lean), n(size * (.85 + r() * .3)), 1 + Math.floor(r() * 4))).join('');
   return (`${spray(-10, 910, 32, 1.75)}${spray(1450, 910, -32, 1.75)}${spray(1450, -20, 218, 1.3)}${spray(-10, -20, 142, 1.3)}${spray(720, 960, 0, .95)}`);
 }
 

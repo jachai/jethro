@@ -1,10 +1,11 @@
 // A page's theme: its colours, its background drawing, the readability check and the choice of one unlike the last pages'.
 import { DESIGNS, makeTheme } from '../page/themes.mjs';
 import { pickRandom } from './used.mjs';
-import { checkDrawing } from './lint.mjs';
+import { checkDrawing } from './svg.mjs';
 
 export const ART_KINDS = ['hills', 'waves', 'shapes', 'lines', 'rays', 'dots', 'tiles', 'leaves', 'sky', 'grid', 'pattern', 'papercut', 'scene'];
 const MAX_THEME = 40000;
+const MAX_ART = 12;
 export const RECENT = 6;
 const HEX = /^#[0-9a-f]{6}$/i;
 const REQUIRED = ['bg', 'surface', 'surface2', 'fg', 'muted', 'line', 'accent', 'accentInk', 'accentSoft'];
@@ -13,18 +14,19 @@ const ANSWERS = {
   light: { yes: '#17714A', yesSoft: '#E3F4EB', no: '#A53D34', noSoft: '#F8E6E3', discuss: '#8C5A0F', discussSoft: '#FBEFDA' },
   dark: { yes: '#4CC38A', yesSoft: '#163227', no: '#E27F74', noSoft: '#3A2220', discuss: '#E2A94E', discussSoft: '#3A2D16' },
 };
-// Every text or control colour and the surfaces it is drawn on. Nothing is drawn straight on the background design.
+// Every text or control colour and the surfaces it is drawn on, or the other way round. Nothing is drawn straight on the background design.
 const PAIRS = [
   ['fg', ['surface', 'surface2', 'accentSoft', 'yesSoft', 'noSoft', 'discussSoft']],
   ['muted', ['surface', 'surface2', 'accentSoft', 'yesSoft', 'noSoft', 'discussSoft']],
   ['accent', ['surface', 'surface2', 'accentSoft']],
-  ['yes', ['surface', 'yesSoft']], ['no', ['surface', 'surface2', 'noSoft']], ['discuss', ['surface', 'surface2', 'discussSoft']],
+  ['yes', ['surface', 'yesSoft', 'accentSoft']], ['no', ['surface', 'surface2', 'noSoft']], ['discuss', ['surface', 'surface2', 'discussSoft']],
   ['accentInk', ['accent']],
-  ['surface', ['fg', 'muted', 'yes', 'no']],
 ];
 
+const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+
 function luminance(hex) {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  const [r, g, b] = channels(hex).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
   return .2126 * r + .7152 * g + .0722 * b;
 }
 export function contrast(a, b) {
@@ -33,7 +35,7 @@ export function contrast(a, b) {
 }
 
 function hue(hex) {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
+  const [r, g, b] = channels(hex), max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
   if (spread < 20) return null; // a grey
   const sixth = max === r ? (g - b) / spread : max === g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
   return (sixth * 60 + 360) % 360;
@@ -72,7 +74,7 @@ function checkColours(theme, w, E) {
     const bad = [...REQUIRED, ...Object.keys(ANSWERS[mode])].filter(k => !HEX.test(colours[k] || ''));
     const known = [...REQUIRED, ...Object.keys(ANSWERS[mode]), 'art'], unknown = Object.keys(given).filter(k => !known.includes(k));
     if (unknown.length) E(w, `${mode} has unknown colours: ${unknown.join(', ')}`);
-    if (!Array.isArray(given.art) || given.art.some(c => !HEX.test(c))) E(w, `${mode}.art must be a list of #rrggbb colours`);
+    if (!Array.isArray(given.art) || given.art.length > MAX_ART || given.art.some(c => !HEX.test(c))) E(w, `${mode}.art must be a list of at most ${MAX_ART} #rrggbb colours`);
     else if (used > given.art.length) E(w, `the drawing uses --art-${used} but ${mode}.art has ${given.art.length} colours`);
     if (bad.length) { E(w, `${mode} needs #rrggbb colours for ${bad.join(', ')}`); continue; }
     for (const [ink, grounds] of PAIRS) for (const ground of grounds) {
@@ -135,6 +137,8 @@ main{margin-top:22px}
 .shell{padding-bottom:clamp(90px,20vh,190px)}
 .picturebox,.visitline,.page-dates{background:var(--surface);border-radius:14px}
 .picturebox{padding:10px;box-shadow:var(--shadow)}
+.picturebox{--pic-line:color-mix(in srgb,var(--accent) 40%,#8C9BBD)}
+.picture.sky{background:color-mix(in srgb,var(--accent) 24%,#0F1830)}
 .visitline{width:fit-content;padding:4px 12px}
 .page-dates{width:fit-content;max-width:calc(100% - 32px);margin:8px auto!important;padding:4px 12px!important}
 .toast{color:var(--surface)}

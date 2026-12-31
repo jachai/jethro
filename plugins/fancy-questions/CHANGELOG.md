@@ -4,7 +4,7 @@
 - Every page has its own look, picked by chance: `qw theme <dir>` either stores a ready design with random colours and
   shapes in `page.json`, or tells Claude to draw one for the subject. A page without a theme gets a ready design when
   it is built, and keeps it. A page that people already have keeps its look, unless `qw theme <dir> --new` asks. No
-  theme has text under 4.5 to 1, and none is close to the last six pages.
+  theme has text under 4.5 to 1, and the build keeps away from the last six pages' looks.
 - An answer does something: the picked option gets a "Decided" stamp ("To discuss" on a discuss pick), a "Then: …"
   line from the new option field `then` says what happens now, and a receipt grows under the card.
 - Each round has a picture (night sky, skyline, garden or sea) and each answer adds a piece (above the buttons). `qw build` picks
