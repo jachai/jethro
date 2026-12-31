@@ -53,7 +53,7 @@ bin/qw ending walkthrough/my-round  # preview of the surprise picture and the en
 - Data contract: `skills/build/reference/schema.md` (enforced by `scripts/lint.mjs`).
 - Visual kinds with one example each: `skills/build/reference/visuals.md`.
 - Examples: `skills/build/examples/minimal` (2 cards) and `synthetic-30` (30 cards, every visual kind).
-- Limits: 40 cards per page (split into rounds), a warning when a page is over 150 KB without its sounds.
+- Limits: 40 cards per page (split into rounds), a warning when a page is over 150 KB without its sounds and theme.
 
 ## Develop
 

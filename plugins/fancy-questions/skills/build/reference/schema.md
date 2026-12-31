@@ -93,7 +93,7 @@ puts "Then:" in front). Put it last.
 ## Limits
 
 - At most 40 cards per page (`qw build` refuses more: split into rounds).
-- Page over 150 KB without its sounds builds with a warning (usually a large `data:image`).
+- Page over 150 KB without its sounds and theme builds with a warning (usually a large `data:image`).
 
 ## Saved answer (what `collect` reads)
 
