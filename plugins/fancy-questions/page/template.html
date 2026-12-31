@@ -55,7 +55,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 @keyframes pulse{50%{opacity:.3}}
 
 main{flex:none;display:flex;justify-content:center;align-items:flex-start;position:relative;max-width:760px;width:100%;margin:0 auto;padding-block:8px 0}
-.screen{width:100%;background:var(--surface);border-radius:18px;box-shadow:var(--shadow);padding:28px clamp(18px,4vw,36px) 26px;animation:enter .42s cubic-bezier(.2,.9,.25,1.05) both;transform-origin:50% 100%}
+.screen{width:100%;overflow-wrap:break-word;background:var(--surface);border-radius:18px;box-shadow:var(--shadow);padding:28px clamp(18px,4vw,36px) 26px;animation:enter .42s cubic-bezier(.2,.9,.25,1.05) both;transform-origin:50% 100%}
 .screen.leaving{position:absolute;inset:8px 0 auto 0;animation:leave .28s cubic-bezier(.4,0,.8,.4) both;pointer-events:none}
 .screen.leaving.back{animation-name:leaveBack}
 @keyframes enter{from{opacity:0;transform:translateX(44px) rotate(1.6deg)}to{opacity:1;transform:none}}
@@ -71,7 +71,6 @@ main{flex:none;display:flex;justify-content:center;align-items:flex-start;positi
 h1,h2{font-family:var(--display);font-weight:700;letter-spacing:-.015em;text-wrap:balance;margin:0}
 h1{font-size:clamp(28px,5vw,40px);line-height:1.1}
 h2{font-size:clamp(21px,3.6vw,27px);line-height:1.22}
-.screen{overflow-wrap:break-word}
 h2.long{font-family:var(--body);font-weight:600;font-size:clamp(17.5px,2.4vw,20px);line-height:1.35;letter-spacing:-.005em;text-wrap:pretty}
 .lead{color:var(--muted);margin:10px 0 0;max-width:62ch}
 
@@ -176,7 +175,7 @@ kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-b
 .sum td:last-child{text-align:right;width:1%;min-width:5.5em;max-width:42vw}
 .sum .pill{white-space:nowrap}
 /* an id stays whole unless it is wider than the line by itself */
-@media (min-width:640px){ /* card names and answers wrap inside their own columns */
+@media (min-width:560px){ /* card names and answers wrap inside their own columns */
   .sum table{table-layout:fixed}
   .sum td:first-child{width:27%;white-space:normal;font-family:inherit;font-size:13px;overflow-wrap:break-word}
   .sum td:last-child{width:30%;max-width:none}
@@ -371,7 +370,7 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
 .scene.slim .scene-head{opacity:0}.scene.slim .scene-strip{opacity:1}
 .scene.slim .picture{height:var(--slim)}
 .scene.slim .scene-tools{top:auto;bottom:calc((var(--slim) - 30px)/2)}
-.scene.slim .save{padding:0;border:0;width:14px;height:14px;justify-content:center;gap:0}.scene.slim .save span+span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.scene.slim .save{padding:0;border:0;width:14px;height:14px;justify-content:center;gap:0}
 .scene.rest{height:var(--slim);top:env(safe-area-inset-top,0px)}
 .scene.rest .scene-strip b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:700px){
@@ -389,9 +388,9 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
 .flying{position:fixed;z-index:35;pointer-events:none;overflow:visible}
 .ring{position:fixed;z-index:34;width:64px;height:64px;margin:-32px 0 0 -32px;border:3px solid var(--accent);border-radius:50%;pointer-events:none;animation:ring .6s ease-out both}
 @keyframes ring{from{opacity:.9;transform:scale(.2)}to{opacity:0;transform:scale(1.7)}}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.sr,.scene.slim .save span+span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (max-width:699px){ /* the line under the number has the whole width, in two lines when a group's name is long */
-  .scene .picture{height:calc(100% - 70px)}.scene.slim .picture{height:var(--slim)}
+  .scene:not(.slim) .picture{height:calc(100% - 70px)}
   .scene-count{margin:9px -134px 0 0;align-items:center;white-space:normal}.scene-count b{flex:none}
   #sceneline{font-size:12.5px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 }
@@ -445,7 +444,7 @@ button.chip{cursor:pointer;font-family:inherit;line-height:inherit}
   </header>
   <nav class="chips" id="chips" aria-label="Groups of questions" hidden></nav>
   <div class="nosave" id="nosave" role="alert" hidden><p id="nosavetxt"></p><button type="button" class="btn" data-copyall>Copy all my answers</button></div>
-  <main id="stage" aria-live="polite"></main>
+  <main id="stage"></main>
   <aside class="round" id="round" aria-label="Your answers so far" hidden><div class="receipt" id="receipt"></div></aside>
   <p class="visitline" id="visitline" hidden></p>
 </div>

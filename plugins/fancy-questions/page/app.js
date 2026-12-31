@@ -207,7 +207,7 @@ function picksHTML(q,o,i,a,p){
         return `<details${c?' open':''}><summary><span>${esc(g.name)}</span><span class="cnt${c?' on':''}">${c?c+' on · ':''}${g.items.length}</span></summary>${g.items.map(item).join('')}</details>`;}).join('')}</div>`
     : `<div class="checks">${pk.items.map(item).join('')}</div>`;
   const short = pending[q.id]===i && on.length<pk.min;
-  return `<div data-for="${i}" ${pk.always||sel?'':'hidden'}><label>${esc(pk.label)}</label>${body}<span class="uhint pickmsg${short?' warn':''}">${short?`Tick at least ${pk.min} to save this answer.`:esc(pk.hint||'')}</span></div>`;
+  return `<div data-for="${i}" ${pk.always||sel?'':'hidden'}><label>${esc(pk.label)}</label>${body}<span aria-live="polite" class="uhint pickmsg${short?' warn':''}">${short?`Tick at least ${pk.min} to save this answer.`:esc(pk.hint||'')}</span></div>`;
 }
 function blockHTML(q,p){
   const a=answers[q.id]||{};
@@ -291,13 +291,15 @@ function pictureRoom(width,height,slim){
 }
 /* The new piece flies from the picked option up into the picture. Resolves when it lands; null when there is nothing to fly. */
 function flyIn(from){
-  const piece=pictureEl.querySelector('.piece.fresh'), shape=piece&&piece.querySelector('.star')||piece, to=shape&&shape.getBoundingClientRect?shape.getBoundingClientRect():null; // a star flies without its line
+  const piece=pictureEl.querySelector('.piece.fresh'), shape=piece&&piece.querySelector('.star')||piece;
+  if(piece) piece.classList.remove('fresh'); // its entrance starts small: measure it at full size
+  const to=shape&&shape.getBoundingClientRect?shape.getBoundingClientRect():null; // a star flies without its line
   if(!to||!to.width) return null;
-  const start=from.getBoundingClientRect(), box=shape.getBBox(), mine=flyer=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const start=from.getBoundingClientRect(), under=sceneEl.getBoundingClientRect().bottom+80, box=shape.getBBox(), mine=flyer=document.createElementNS('http://www.w3.org/2000/svg','svg');
   flyer.setAttribute('class','flying'); flyer.setAttribute('aria-hidden','true'); flyer.setAttribute('viewBox',`${box.x} ${box.y} ${box.width} ${box.height}`); flyer.innerHTML=shape===piece?piece.innerHTML:shape.outerHTML;
   Object.assign(flyer.style,{left:to.left+'px', top:to.top+'px', width:to.width+'px', height:to.height+'px'});
-  piece.classList.remove('fresh'); piece.style.visibility='hidden'; document.body.appendChild(flyer);
-  const middleX=to.left+to.width/2, middleY=to.top+to.height/2, dx=start.right-50-middleX, dy=Math.min(start.bottom,window.innerHeight-20)-middleY, large=Math.max(1.6,58/Math.max(to.width,to.height));
+  piece.style.visibility='hidden'; document.body.appendChild(flyer);
+  const middleX=to.left+to.width/2, middleY=to.top+to.height/2, dx=start.right-50-middleX, dy=Math.min(Math.max(start.bottom,under),window.innerHeight-20)-middleY, large=Math.max(1.2,58/Math.max(to.width,to.height));
   flyer.animate([
     {transform:`translate(${dx}px,${dy}px) scale(${large*.3})`, opacity:0},
     {transform:`translate(${dx}px,${dy-34}px) scale(${large})`, opacity:1, offset:.24, easing:'cubic-bezier(.45,0,.3,1)'},
@@ -378,7 +380,7 @@ function summaryHTML(){
   return `
   <div class="eyebrow"><span class="tick">Summary</span><span>·</span><span id="who">${done===TOTAL?`${done} of ${TOTAL} answered`:'Your answers so far'}</span></div>
   <h1>${done===TOTAL?`<span class="donecheck" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg></span>All ${TOTAL} answered. Thank you.`:done?`${plural(done,'answer')} in. Thank you.`:'Your questions are here whenever it suits you.'}</h1>
-  <p class="lead" id="sumlead">${esc(summaryLead())}</p>
+  <p class="lead" id="sumlead" aria-live="polite">${esc(summaryLead())}</p>
   ${endingHTML()}
   ${Q.some(anyDone)?`<div class="pictures">${GROUPS.map(finishedPictureHTML).join('')}</div>`:''}
   <div class="sum${done===TOTAL?' all':''}">
@@ -438,12 +440,11 @@ function milestoneText(kind, n, total){ return kind==='done' ? `${n} of ${total}
 const celebrations=[], seenMs=new Set();
 let msT;
 /* small: the sound of a pick that finishes nothing. */
-function afterPick(wasDone, before, card, from, small){
-  const after=answered(), kind=celebrateKind(wasDone, isDone(card), after, TOTAL), ms=milestoneAt(before, after, TOTAL);
-  const sound=kind==='final' ? 'final' : ms==='half'&&!seenMs.has(ms) ? 'half' : kind ? 'decided' : small;
-  const newMs=ms&&!seenMs.has(ms), news=newMs?milestoneText(ms, after, TOTAL):`${after} of ${TOTAL} answered`;
-  if(small==='piece') $('scenesay').textContent=`${news}. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture.`;
-  else if(newMs) $('scenesay').textContent=news+'.';
+function afterPick(wasDone, before, card, from, small, then){
+  const after=answered(), kind=celebrateKind(wasDone, isDone(card), after, TOTAL), ms=milestoneAt(before, after, TOTAL), newMs=ms&&!seenMs.has(ms), news=newMs?milestoneText(ms, after, TOTAL):`${after} of ${TOTAL} answered`;
+  const sound=kind==='final' ? 'final' : ms==='half'&&newMs ? 'half' : kind ? 'decided' : small;
+  /* The one announcement of an answer: the count, the new piece and what happens now. */
+  $('scenesay').textContent=(small==='piece'?`${news}. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture. `:'')+(then?`Then: ${then}`:'');
   /* With a flight the tap sounds now and the answer's sound comes with the landing, unless the reader moved on. */
   if(landing){ const at=idx; playSound('pick'); landing.then(()=>{ if(idx===at) playSound(sound); }); landing=null; } else playSound(sound);
   if(kind){ celebrations.push(kind);
@@ -575,7 +576,7 @@ function pick(i,p,ticked){
   const btn=el.querySelectorAll('.opt')[i];
   paintDecision(el,q); persistLocal(); pickedOption=btn; paintProgress(); pickedOption=null; refreshNext(); save(q.id);
   if(btn && !reduced()){ btn.classList.remove('just'); void btn.offsetWidth; btn.classList.add('just'); setTimeout(()=>btn.classList.remove('just'),600); }
-  afterPick(wasDone, before, card, btn, partWasDone?small:'piece');
+  afterPick(wasDone, before, card, btn, partWasDone?small:'piece', thenOf(q));
 }
 function countGroup(d){ const n=d.querySelectorAll('[data-pick]:checked').length, t=d.querySelectorAll('[data-pick]').length, cnt=d.querySelector('.cnt'); if(cnt){ cnt.textContent=(n?n+' on · ':'')+t; cnt.classList.toggle('on',!!n); } }
 function picksChanged(pe,p,i,ticked){
