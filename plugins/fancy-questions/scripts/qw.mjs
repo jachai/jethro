@@ -10,7 +10,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { load, check, CONTEXT_LABELS } from './lint.mjs';
-import { PICTURES, esc, hearBackText, localDay, surpriseHTML } from '../page/pictures.mjs';
+import { PICTURES, esc, hearBackText, localDay, senderName, surpriseHTML } from '../page/pictures.mjs';
 
 export const VERSION = '0.4.0';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,7 +67,7 @@ function endingPreview(data) {
   if (!picture) return null;
   const style = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').match(/<style>[\s\S]*?<\/style>/)[0];
   const frame = theme => `<iframe title="${theme}" style="border:0;width:min(420px,100%);height:520px" srcdoc="${esc(`<html data-theme="${theme}">${style}<body style="padding:16px">${surpriseHTML(picture)}</body></html>`)}"></iframe>`;
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Ending preview</title><body style="font:16px system-ui;margin:16px"><p>${esc(picture.alt)}</p>${frame('light')}${frame('dark')}<p>${esc(starts)}</p><p>${esc(hearBackText(hearBack?.by, localDay(new Date()), data.page.author || 'the author'))}</p></body>`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Ending preview</title><body style="font:16px system-ui;margin:16px"><p>${esc(picture.alt)}</p>${frame('light')}${frame('dark')}<p>${esc(starts)}</p><p>${esc(hearBackText(hearBack?.by, localDay(new Date()), senderName(data.page)))}</p></body>`;
 }
 
 function report(r) {

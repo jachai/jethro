@@ -1,6 +1,7 @@
 /* What the page and the CLI share: the round pictures, the ending's surprise picture and its hear-back line. `qw build` puts this file inside app.js (without `export`);
    Node imports it to pick a picture and to draw the sender's preview. No DOM in here. */
 export function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+export const senderName = page => page.author || page.discussWith || 'the person who sent you this page';
 export const PICTURES = {
   sky: {name: 'night sky', piece: 'a star'},
   skyline: {name: 'skyline', piece: 'a building'},

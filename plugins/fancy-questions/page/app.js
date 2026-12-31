@@ -15,7 +15,7 @@ let db = null, user = null, meId = null;
 let canWrite = null;
 /* Why answers are not reaching the author (any entry = fail loud). */
 const broken = new Set();
-const AUTHOR = PAGE.author || PAGE.discussWith || 'the person who sent you this page';
+const AUTHOR = senderName(PAGE);
 const LS = 'qw-' + PAGE.slug + '-answers-v1', LSPOS = 'qw-' + PAGE.slug + '-pos-v1', LSCLOCK = 'qw-' + PAGE.slug + '-clock-v1';
 try{ const raw=localStorage.getItem(LS); if(raw) Object.assign(answers, JSON.parse(raw)); const p=parseInt(localStorage.getItem(LSPOS)||'0',10); if(p>=0&&p<=TOTAL+1) idx=p; }catch(e){}
 function persistLocal(){ try{ localStorage.setItem(LS, JSON.stringify(answers)); localStorage.setItem(LSPOS,String(idx)); localStorage.setItem(LSCLOCK, JSON.stringify(clock)); }catch(e){} }
@@ -29,9 +29,11 @@ const clock = {ms:0, away:false, unsure:false, at:0, ids:[]};
 try{ Object.assign(clock, JSON.parse(localStorage.getItem(LSCLOCK)||'{}')); }catch(e){}
 let hiddenNow = true; /* until boot: the time since the last visit is time away */
 function tick(){
-  const now=Date.now(), gap=clock.at?now-clock.at:0; clock.at=now;
-  if(gap>AWAY_MS){ if(answered()<TOTAL){ if(clock.ms>0) clock.away=true; if(!hiddenNow&&idx>=1&&idx<=TOTAL) clock.unsure=true; } }
-  else if(!hiddenNow&&idx>=1&&idx<=TOTAL) clock.ms+=gap;
+  const now=Date.now(), gap=clock.at?now-clock.at:0, cardInView=!hiddenNow&&idx>=1&&idx<=TOTAL; clock.at=now;
+  if(gap<=AWAY_MS){ if(cardInView) clock.ms+=gap; return gap; }
+  if(answered()===TOTAL) return gap;
+  if(clock.ms>0) clock.away=true;
+  if(cardInView) clock.unsure=true;
   return gap;
 }
 function watchClock(){
@@ -264,8 +266,9 @@ function paintRound(){
   drawnPieces=count; receiptKey=key;
 }
 const choiceName = q => (optOf(q, answers[q.id])||{}).name||'';
+const partSuffix = pi => pi?` (part ${pi+1})`:'';
 /* A question with parts gives one line per part. */
-const receiptName = q => { const c=Q.find(x=>parts(x).includes(q)), p=parts(c).indexOf(q); return c.short+(p?` (part ${p+1})`:''); };
+const receiptName = q => { const [,,pi,c]=rows().find(([x])=>x===q); return c.short+partSuffix(pi); };
 
 /* ---------- the ending ---------- */
 /* Pure. At most three true, kind facts. Time and "one go" only when every answer was given and timed in this
@@ -324,7 +327,7 @@ function summaryHTML(){
   ${done?PICTURE_SLOT:''}
   <div class="sum${done===TOTAL?' all':''}">
     <div><h3>Your answers</h3><table>${rows().map(([q,k,pi,c],ri)=>{ const a=answers[q.id]||{}; const o=optOf(q,a);
-      return `<tr style="--i:${Math.min(ri,14)}"><td>${c.tickets.length?c.tickets.map(t=>`<span class="tid">${esc(t.label||t.id)}</span>`).join(', '):esc(c.short)}${pi?` (part ${pi+1})`:''}</td><td>${esc(q.question)}${a.picks&&a.picks.length?`<span class="note">${esc(a.picks.join(', '))}</span>`:''}${a.note?`<span class="note">Note: ${esc(a.note)}</span>`:''}</td><td>${o?`<span class="pill ${esc(o.tone)}">${esc(o.name)}</span>`:`<button class="jump" data-go="${k+1}">answer</button>`}</td></tr>`;}).join('')}</table></div>
+      return `<tr style="--i:${Math.min(ri,14)}"><td>${c.tickets.length?c.tickets.map(t=>`<span class="tid">${esc(t.label||t.id)}</span>`).join(', '):esc(c.short)}${partSuffix(pi)}</td><td>${esc(q.question)}${a.picks&&a.picks.length?`<span class="note">${esc(a.picks.join(', '))}</span>`:''}${a.note?`<span class="note">Note: ${esc(a.note)}</span>`:''}</td><td>${o?`<span class="pill ${esc(o.tone)}">${esc(o.name)}</span>`:`<button class="jump" data-go="${k+1}">answer</button>`}</td></tr>`;}).join('')}</table></div>
     <div><h3>All my answers, as text</h3><textarea class="copybox" id="copybox" readonly>${esc(answersText())}</textarea></div>
   </div>
   <div class="nav">
@@ -574,12 +577,12 @@ document.addEventListener('keydown',e=>{
    when this reader first and last opened the page and the furthest question they reached. A reader who may not
    write gets no record and no message. */
 const VISIT_DELAY_MS = 1200;
-let openedAt = new Date().toISOString(), furthest = 0, ownerCheck = Promise.resolve(false), visit = null, visitTimer = 0, visitBusy = false;
+let openedAt = new Date().toISOString(), furthest = 0, ownerCheck = Promise.resolve(false), recorded = false, visitTimer = 0, visitBusy = false;
 function noteVisit(){
   if(idx<=TOTAL) furthest=Math.max(furthest,idx);
   if(!db||!meId||canWrite===false) return;
   const line=$('visitline'); if(line){ line.textContent=`So ${AUTHOR} knows where you are, this page notes when you first and last opened it and the furthest question you reached.`; line.hidden=false; }
-  if(!visitTimer) visitTimer=setTimeout(writeVisit, visit||visitBusy?VISIT_DELAY_MS:0);
+  if(!visitTimer) visitTimer=setTimeout(writeVisit, recorded||visitBusy?VISIT_DELAY_MS:0);
 }
 function flushVisit(){ if(visitTimer) writeVisit(); }
 async function writeVisit(){
@@ -594,7 +597,7 @@ async function writeVisit(){
     const opened=openedAt>old.lastOpened?openedAt:old.lastOpened;
     const now={v:1, page:PAGE.slug, by:meId, owner:await ownerCheck, firstOpened:old.firstOpened<openedAt?old.firstOpened:openedAt, lastOpened:opened, lastCard:reached?Q[reached-1].id:'', lastCardNumber:reached, cards:TOTAL};
     if(!s.exists||old.lastOpened!==opened||old.lastCardNumber!==reached) await ref.set(now);
-    visit=now;
+    recorded=true;
   }catch(e){ /* silent on purpose: the reader's answers don't depend on this record */ }
   visitBusy=false;
 }

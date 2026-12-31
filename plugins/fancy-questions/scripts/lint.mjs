@@ -163,8 +163,9 @@ function checkEnding(page, str, E, W) {
   if (!picture || typeof picture !== 'object') { E(w, 'ending.picture needs svg and alt'); return; }
   str(picture.alt, w, 'ending.picture.alt');
   checkSvg(picture, `${w} ending.picture`, E);
-  const words = `${String(picture.svg).replace(/<[^>]*>/g, ' ')} ${picture.alt}`.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ');
-  const reader = typeof page.audience === 'string' ? page.audience.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ').trim() : '';
+  const plain = s => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ').trim();
+  const words = plain(`${String(picture.svg).replace(/<[^>]*>/g, ' ')} ${picture.alt}`);
+  const reader = typeof page.audience === 'string' ? plain(page.audience) : '';
   if (typeof picture.svg === 'string' && picture.svg.length > MAX_ENDING_SVG) E(w, `ending.picture.svg is ${picture.svg.length} chars (max ${MAX_ENDING_SVG})`);
   if (reader && ` ${words} `.includes(` ${reader} `)) E(w, 'ending.picture names the reader; it must say nothing about them');
 }
