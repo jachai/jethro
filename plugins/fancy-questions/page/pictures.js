@@ -39,7 +39,7 @@ const pictureGround = {
   garden: '<path d="M0 88.5H360" stroke="var(--yes)" stroke-width="3"/>',
   sea: '<path d="M0 22q15-9 30 0t30 0t30 0t30 0t30 0t30 0t30 0t30 0t30 0t30 0t30 0t30 0" fill="none" stroke="var(--accent)" stroke-width="2"/>'
 };
-/* What appears with the last piece. */
+/* What appears with the last piece, behind the pieces. */
 const pictureFinish = {
   sky: '<path d="M338 10a13 13 0 1 0 12 19a11 11 0 0 1-12-19z" fill="var(--pic-star)"/>',
   skyline: '<circle cx="334" cy="17" r="10" fill="var(--discuss)"/>',
@@ -52,7 +52,7 @@ export function pictureSVG(id, count, total, fresh){
   let pieces = '';
   for(let i = 0; i < count; i++) pieces += `<g${fresh && i === count - 1 ? ' class="fresh"' : ''}>${pictureDrawers[id](i, x, size, step)}</g>`;
   const complete = count >= total;
-  return `<svg viewBox="0 0 ${PIC_W} ${PIC_H}" role="img" aria-label="This round's picture: a ${PICTURES[id].name}${complete ? ', complete' : ', still growing'}">${pictureGround[id]}${pieces}${complete ? `<g${fresh ? ' class="fresh"' : ''}>${pictureFinish[id]}</g>` : ''}</svg>`;
+  return `<svg viewBox="0 0 ${PIC_W} ${PIC_H}" role="img" aria-label="This round's picture: a ${PICTURES[id].name}${complete ? ', complete' : ', still growing'}">${pictureGround[id]}${complete ? `<g${fresh ? ' class="fresh"' : ''}>${pictureFinish[id]}</g>` : ''}${pieces}</svg>`;
 }
 /* The surprise at the end: the page's own drawing (checked by lint) with its alt text. */
 export function surpriseHTML(picture, esc){
