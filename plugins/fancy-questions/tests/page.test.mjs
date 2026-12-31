@@ -312,6 +312,14 @@ test('the "Then" line opens below the tick boxes, so a tick never moves the next
   const part = p.made.flatMap(e => e.innerHTML.split('class="part"')).find(h => h.includes('data-for='));
   assert.ok(part.indexOf('class="then"') > part.lastIndexOf('data-for='));
 });
+test('ending: another contributor\'s note and answers are never credited to this reader', async () => {
+  const other = { qid: 'q-fee', optionId: 'no', note: 'Ask finance.', by: 'u_other', at: '2026-11-15T10:00:00Z' };
+  const p = await run({ docs: [other] });
+  assert.doesNotMatch(p.T.endingHTML(), /You /, 'nothing done here yet');
+  await pickFirst(p);
+  assert.equal(p.T.state().answers['q-fee'].note, 'Ask finance.');
+  assert.doesNotMatch(p.T.endingHTML(), /You wrote/);
+});
 test('answers that do not reach the author: the ending promises nothing', async () => {
   const p = await run({ db: 'refuse' });
   await pickFirst(p); p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1); await new Promise(r => setTimeout(r, 10));

@@ -25,7 +25,7 @@ function persistLocal(){ try{ localStorage.setItem(LS, JSON.stringify(answers));
    never counted, and the round was then not done in one go; the same goes for a page closed mid-round. The same
    stretch in view without any input is reading or time away, nobody knows which: no time is claimed after it. */
 const AWAY_MS = 180000;
-const clock = {ms:0, away:false, unsure:false, at:0, ids:[]};
+const clock = {ms:0, away:false, unsure:false, at:0, ids:[], noted:[]}; /* noted: questions whose note was typed in this browser */
 try{ Object.assign(clock, JSON.parse(localStorage.getItem(LSCLOCK)||'{}')); }catch(e){}
 let hiddenNow = true; /* until boot: the time since the last visit is time away */
 function tick(){
@@ -37,7 +37,7 @@ function tick(){
   return gap;
 }
 function watchClock(){
-  if(clock.ms>0&&answered()<TOTAL) clock.away=true;
+  if((clock.ms>0||clock.unsure)&&answered()<TOTAL) clock.away=true;
   tick(); hiddenNow=!!document.hidden;
   ['pointerdown','pointermove','keydown','input','scroll'].forEach(t=>document.addEventListener(t,tick,{passive:true,capture:true}));
   document.addEventListener('visibilitychange',()=>{ const gap=tick(); hiddenNow=!!document.hidden; persistLocal(); if(hiddenNow) flushVisit(); else if(gap>AWAY_MS){ openedAt=new Date().toISOString(); noteVisit(); } });
@@ -287,8 +287,8 @@ function endingFacts(f){
 function endingInput(){
   const mine=ALLQ.filter(q=>answers[q.id]&&(clock.ids.includes(q.id)||(meId&&answers[q.id].by===meId)));
   const picked=mine.map(q=>optOf(q, answers[q.id])).filter(Boolean);
-  return {done:answered(), started:Q.some(anyDone), total:TOTAL, ms:clock.ms, estimate:minutes(TOTAL), timed:ALLQ.every(q=>clock.ids.includes(q.id)), away:clock.away, unsure:clock.unsure,
-    notes:mine.filter(q=>answers[q.id].note).length, own:picked.filter(o=>!o.recommended&&o.tone!=='discuss').length, talk:picked.filter(o=>o.tone==='discuss').length};
+  return {done:answered(), started:picked.length>0, total:TOTAL, ms:clock.ms, estimate:minutes(TOTAL), timed:ALLQ.every(q=>clock.ids.includes(q.id)), away:clock.away, unsure:clock.unsure,
+    notes:mine.filter(q=>answers[q.id].note&&clock.noted.includes(q.id)).length, own:picked.filter(o=>!o.recommended&&o.tone!=='discuss').length, talk:picked.filter(o=>o.tone==='discuss').length};
 }
 function endingHTML(){
   const ending=PAGE.ending||{}, facts=endingFacts(endingInput()), complete=answered()===TOTAL, thens=ALLQ.map(thenOf).filter(Boolean);
@@ -306,7 +306,7 @@ const THENS_SHOWN = 6;
 const stored={}; let storeRead=false;
 function delivery(){
   if(broken.size) return 'failed';
-  if(ALLQ.every(q=>!done1(q)||stored[q.id]===answers[q.id].at)) return 'ok';
+  if(ALLQ.every(q=>!answers[q.id]||stored[q.id]===answers[q.id].at)) return 'ok';
   return !storeRead||Object.values(writing).some(Boolean) ? 'checking' : 'failed';
 }
 function paintEndingNote(){ const s=$('starts'), l=$('sumlead'); if(s) s.hidden=delivery()!=='ok'; if(l) l.textContent=summaryLead(); }
@@ -324,7 +324,7 @@ function summaryHTML(){
   <h1>${done===TOTAL?`<span class="donecheck" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.2 3.2L17 9"/></svg></span>All ${TOTAL} answered. Thank you.`:done?`${plural(done,'answer')} in. Thank you.`:'Your questions are here whenever it suits you.'}</h1>
   <p class="lead" id="sumlead">${esc(summaryLead())}</p>
   ${endingHTML()}
-  ${done?PICTURE_SLOT:''}
+  ${Q.some(anyDone)?PICTURE_SLOT:''}
   <div class="sum${done===TOTAL?' all':''}">
     <div><h3>Your answers</h3><table>${rows().map(([q,k,pi,c],ri)=>{ const a=answers[q.id]||{}; const o=optOf(q,a);
       return `<tr style="--i:${Math.min(ri,14)}"><td>${c.tickets.length?c.tickets.map(t=>`<span class="tid">${esc(t.label||t.id)}</span>`).join(', '):esc(c.short)}${partSuffix(pi)}</td><td>${esc(q.question)}${a.picks&&a.picks.length?`<span class="note">${esc(a.picks.join(', '))}</span>`:''}${a.note?`<span class="note">Note: ${esc(a.note)}</span>`:''}</td><td>${o?`<span class="pill ${esc(o.tone)}">${esc(o.name)}</span>`:`<button class="jump" data-go="${k+1}">answer</button>`}</td></tr>`;}).join('')}</table></div>
@@ -548,7 +548,7 @@ async function unpick(q,p,keepSel){
   try{ if(!answers[q.id]) await db.doc('answers/'+q.id).delete(); setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }catch(e){ console.warn('unpick delete failed', e); }
   if(note) saveField('note',note,p);
 }
-function saveField(field,val,p){ const q=partQ(p); if(!q) return; const a=answers[q.id]||base(q,p); if(a[field]===val) return; a[field]=val; a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
+function saveField(field,val,p){ const q=partQ(p); if(!q) return; const a=answers[q.id]||base(q,p); if(a[field]===val) return; a[field]=val; if(field==='note'&&!clock.noted.includes(q.id)) clock.noted.push(q.id); a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
 const writing={}, queued={};
 async function save(qid){
   if(!db){ fail(broken.size?[...broken][0]:'nodb'); return; }
@@ -596,10 +596,11 @@ async function writeVisit(){
     const old=s.exists?s.data():{firstOpened:openedAt, lastOpened:'', lastCardNumber:0}, reached=Math.max(old.lastCardNumber, furthest);
     const opened=openedAt>old.lastOpened?openedAt:old.lastOpened;
     const now={v:1, page:PAGE.slug, by:meId, owner:await ownerCheck, firstOpened:old.firstOpened<openedAt?old.firstOpened:openedAt, lastOpened:opened, lastCard:reached?Q[reached-1].id:'', lastCardNumber:reached, cards:TOTAL};
-    if(!s.exists||old.lastOpened!==opened||old.lastCardNumber!==reached) await ref.set(now);
+    if(!s.exists||old.firstOpened!==now.firstOpened||old.lastOpened!==opened||old.lastCardNumber!==reached) await ref.set(now);
     recorded=true;
   }catch(e){ /* silent on purpose: the reader's answers don't depend on this record */ }
   visitBusy=false;
+  if(document.hidden) flushVisit(); /* the page may be closing: don't leave a later card to the timer */
 }
 
 /* ---------- storage: artifact db ---------- */
@@ -614,16 +615,16 @@ async function boot(){
     if(u){ try{ meId=await u.id(); }catch(e){} try{ const c=await u.can('data.write'); canWrite=(c===true||c===false)?c:null; if(canWrite===false) fail('perm',1); }catch(e){} ownerCheck=Promise.resolve().then(()=>u.isOwner()).then(Boolean, ()=>false); }
     if(!db){ fail('nodb',1); return; }
     noteVisit();
-    let first=true; const timer=setTimeout(()=>{ if(first) fail('slow',1); },10000);
+    const timer=setTimeout(()=>{ if(!storeRead) fail('slow',1); },10000);
     db.collection('answers').onSnapshot(snap=>{
-      clearTimeout(timer); if(first) heal('slow','listener'); let changed=false;
+      let changed=false;
+      if(!snap.metadata.fromCache){ clearTimeout(timer); if(!storeRead) heal('slow','listener'); storeRead=true; } /* a cached copy says nothing about the store */
       snap.docs.forEach(d=>{ const r=d.data(); if(!r||!r.qid) return; const cur=answers[r.qid];
         if(!snap.metadata.fromCache) stored[r.qid]=r.at;
-        if(!cur || (r.at||'')>(cur.at||'')){ answers[r.qid]=r; changed=true; clock.ids=clock.ids.filter(id=>id!==r.qid); /* given elsewhere: not timed here */ } });
+        if(!cur || (r.at||'')>(cur.at||'')){ answers[r.qid]=r; changed=true; ['ids','noted'].forEach(k=>{ clock[k]=clock[k].filter(id=>id!==r.qid); }); /* given elsewhere: not timed here */ } });
       const ids=new Set(snap.docs.map(d=>d.id));
       if(!snap.metadata.fromCache) Object.keys(answers).forEach(k=>{ if(!ids.has(k) && answers[k].synced){ delete answers[k]; changed=true; } });
       snap.docs.forEach(d=>{ const r=answers[d.id]; if(r) r.synced=true; });
-      first=false; if(!snap.metadata.fromCache) storeRead=true;
       paintEndingNote();
       if(changed){ persistLocal(); updateBar(); const el=stage.querySelector('.screen:not(.leaving)');
         const busy=document.activeElement&&document.activeElement.matches('textarea,input');
