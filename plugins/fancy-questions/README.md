@@ -48,6 +48,7 @@ bin/qw new walkthrough/my-round     # start from the minimal example
 bin/qw lint walkthrough/my-round    # check only
 bin/qw stats walkthrough/my-round   # cards, minutes, urgent, visuals per kind
 bin/qw build walkthrough/my-round   # check + write walkthrough/my-round/index.html
+bin/qw theme walkthrough/my-round   # give a new page its own look (--new also changes a page people already have)
 bin/qw ending walkthrough/my-round  # preview of the surprise picture and the ending note
 ```
 
@@ -55,6 +56,16 @@ bin/qw ending walkthrough/my-round  # preview of the surprise picture and the en
 - Visual kinds with one example each: `skills/build/reference/visuals.md`.
 - Examples: `skills/build/examples/minimal` (2 cards) and `synthetic-30` (30 cards, every visual kind).
 - Hints, not limits, above 40 cards and for long texts; a warning when a page is over 150 KB without its sounds and theme.
+
+## Licences
+
+- The plugin's code: MIT (`LICENSE`).
+- Sounds: 46 recordings, all CC0 1.0. `page/sounds/CREDITS.md` names the source and original file of each one. The tunes
+  were written for this plugin.
+- Pictures and backgrounds (`page/pictures.mjs`, `page/themes.mjs`): SVG drawn in code for this plugin, no third-party
+  art, MIT like the rest.
+- Fonts are not shipped. The page links Bricolage Grotesque and IBM Plex from Google Fonts, both under the SIL Open Font
+  License 1.1.
 
 ## Develop
 
