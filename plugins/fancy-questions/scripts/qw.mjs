@@ -42,7 +42,9 @@ function soundData(set) {
   return { set, clips: Object.fromEntries(readdirSync(dir).filter(f => f.endsWith('.mp3')).sort().map(f => [f.slice(0, -4), readFileSync(join(dir, f)).toString('base64')])) };
 }
 
-const pageModule = name => readFileSync(join(ROOT, 'page', name), 'utf8').replace(/^export /gm, '');
+// A page source without its one-line comments: they are for us, not for the reader's download.
+const pageSource = name => readFileSync(join(ROOT, 'page', name), 'utf8').replace(/^\/\* .*\*\/\n/gm, '');
+const pageModule = name => pageSource(name).replace(/^export /gm, '');
 
 // People have this page from before themes, so it keeps its look. Its own row shows that; a page from before
 // the rows shows it by its link or its collected answers. Another slug's row means the folder was copied for a new page.
@@ -93,12 +95,12 @@ export function build(dir) {
   if (page.ending?.hearBack) page.ending.hearBack = { by: page.ending.hearBack.by }; // the source is for the builder, not the reader
   const data = { page, cards, contextLabels: CONTEXT_LABELS, picture: choose(dir, page, 'picture', PICTURES, page.lastRound?.picture), sounds: soundData(choose(dir, page, 'sounds', SOUND_SETS)) };
   const json = JSON.stringify(data).replace(/</g, '\\u003c').split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
-  const app = readFileSync(join(ROOT, 'page', 'app.js'), 'utf8')
+  const app = pageSource('app.js')
     .replace('/*QW_PICTURES*/', () => pageModule('pictures.mjs'))
     .replace('/*QW_SOUNDS*/', () => pageModule('sounds.mjs'))
     .replace('/*QW_DATA*/null', () => json);
   const title = esc(page.title), { css, art } = themeHTML(theme);
-  const html = readFileSync(join(ROOT, 'page', 'template.html'), 'utf8').replace('/*QW_TITLE*/', () => title).replace('/*QW_THEME*/', () => css).replace('<!--QW_ART-->\n', () => art).replace('/*QW_APP*/', () => app);
+  const html = pageSource('template.html').replace('/*QW_TITLE*/', () => title).replace('/*QW_THEME*/', () => css).replace('<!--QW_ART-->\n', () => art).replace('/*QW_APP*/', () => app);
   return { errors, warnings, html, app, data, theme, chosen, extras: JSON.stringify(data.sounds).length + Buffer.byteLength(css + art) };
 }
 

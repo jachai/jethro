@@ -388,10 +388,8 @@ test('opened record: a reader who may not write sees no message about it', async
   assert.equal(p.visits.length, 0); assert.equal(p.banner(), false); assert.equal(p.toast(), '');
 });
 
-test('a long round has a picture per group and the total in front; a short one has a single picture', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'qw-groups-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync(join(root, 'skills/build/examples/synthetic-30'), dir, { recursive: true });
-  const p = await run({ appSrc: build(dir).app }), scene = () => p.els.scene.className.split(' ')[1];
+test('a long round has a picture per group and the total in front; a short one has a single picture', async () => {
+  const p = await run({ appSrc: build(join(root, 'skills/build/examples/synthetic-30')).app }), scene = () => p.els.scene.className.split(' ')[1];
   p.T.go(1); p.T.pick(0, 0); const first = scene();
   assert.equal(p.els.scenenum.textContent, '1 of 30'); assert.match(p.els.picture.innerHTML, /class="piece fresh"/);
   p.T.go(30);

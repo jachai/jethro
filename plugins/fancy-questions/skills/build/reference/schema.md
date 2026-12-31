@@ -92,8 +92,8 @@ puts "Then:" in front). Put it last.
 
 ## Limits
 
-- Any number of cards; above 40, and for texts over the lengths given here, `qw build` prints a hint. Only the
-  picture's own limits are refused.
+- Any number of cards and any length of text: above 40 cards, or over a text length given here, `qw build` prints a
+  hint and the page still shows everything. The other limits (options, parts, facts, the picture) are refused.
 - Page over 150 KB without its sounds and theme builds with a warning (usually a large `data:image`).
 
 ## Saved answer (what `collect` reads)

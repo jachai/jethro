@@ -19,7 +19,7 @@ const pictureDrawers = {
     const starY = k => 16 + picSpread(k, 0.21) * 60, y = starY(i), r = 3 + 6 * size;
     const line = i ? `<path d="M${x(i - 1).toFixed(1)} ${starY(i - 1).toFixed(1)}L${x(i).toFixed(1)} ${y.toFixed(1)}" stroke="var(--pic-line)" stroke-width="1"/>` : '';
     const point = (dx, dy) => `${(x(i) + dx * r).toFixed(1)} ${(y + dy * r).toFixed(1)}`;
-    return `${line}<path d="M${point(0, -1)}L${point(.25, -.25)}L${point(1, 0)}L${point(.25, .25)}L${point(0, 1)}L${point(-.25, .25)}L${point(-1, 0)}L${point(-.25, -.25)}Z" fill="var(--pic-star)"/>`;
+    return `${line}<path class="star" d="M${point(0, -1)}L${point(.25, -.25)}L${point(1, 0)}L${point(.25, .25)}L${point(0, 1)}L${point(-.25, .25)}L${point(-1, 0)}L${point(-.25, -.25)}Z" fill="var(--pic-star)"/>`;
   },
   skyline(i, x, size, step){
     const w = Math.min(46, step * 0.86), h = 26 + picSpread(i, 0.45) * 46, left = x(i) - w / 2, top = 88 - h;
@@ -48,21 +48,22 @@ const pictureDrawers = {
 /* The ground under the pieces, `w` units wide. --ground is the page's: the band's lower edge has the same colour. */
 const picWave = (w, y) => `M-8 ${y}` + 'q15-9 30 0t30 0'.repeat(Math.ceil(w / 60) + 1);
 const picLand = (w, rise) => `<path d="M0 88Q${w * .25} ${88 - rise} ${w * .5} 88T${w} 88V97H0Z" fill="var(--ground)"/>`;
+const picFlat = w => picLand(w, 0), PIC_SUN = '<circle cx="332" cy="15" r="11" fill="var(--discuss)"/>';
 const pictureGround = {
   sky: w => picLand(w, 7),
-  skyline: w => picLand(w, 0),
-  garden: w => picLand(w, 0),
+  skyline: picFlat,
+  garden: picFlat,
   sea: w => `<path d="${picWave(w, 15)}V97H-8Z" fill="var(--pic-water)"/><path d="${picWave(w, 15)}" fill="none" stroke="var(--accent)" stroke-width="2"/>${picLand(w, 5)}`,
   air: w => picLand(w, 6),
-  forest: w => picLand(w, 0)
+  forest: picFlat
 };
 /* What appears with the last piece, behind the pieces, at the right end. */
 const pictureFinish = {
   sky: '<path d="M326 10a13 13 0 1 0 12 19a11 11 0 0 1-12-19z" fill="var(--pic-star)"/>',
   skyline: '<circle cx="334" cy="17" r="10" fill="var(--discuss)"/>',
-  garden: '<circle cx="332" cy="15" r="11" fill="var(--discuss)"/>',
+  garden: PIC_SUN,
   sea: '<path d="M300 12h40l-7 8h-26z" fill="var(--no)"/><path d="M319 11V1l12 9z" fill="var(--discuss)"/>',
-  air: '<circle cx="332" cy="15" r="11" fill="var(--discuss)"/>',
+  air: PIC_SUN,
   forest: '<path d="M296 14q5-7 10 0q5-7 10 0M318 24q5-7 10 0q5-7 10 0" fill="none" stroke="var(--accent)" stroke-width="2"/>'
 };
 /* The picture with the first `count` of `total` pieces; `fresh` makes the newest one pop in. `w` is the width in units

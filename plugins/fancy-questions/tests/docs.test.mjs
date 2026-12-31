@@ -68,5 +68,4 @@ test('context field lint: partial objects pass, every bad shape names its error'
   assert.match(errs({ what: 5 }), /context\.what must be a string/);
   assert.match(errs(null), /context must be an object/);
   assert.match(errs('text'), /context must be an object/);
-  delete cards[0].context; cards[1].parts[0].context = { what: 'x'.repeat(241) };
 });

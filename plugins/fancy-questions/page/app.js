@@ -130,17 +130,17 @@ function render(dir){
   el.innerHTML = idx===0 ? openingHTML() : idx>TOTAL ? summaryHTML() : questionHTML(Q[idx-1]);
   stage.appendChild(el);
   requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('ready')));
-  wire(el); updateBar(); persistLocal();
+  wire(el); paintProgress(); persistLocal();
   countUp(el);
   if(idx>=1&&idx<=TOTAL) noteVisit();
   if(idx>TOTAL) fillSummary(el);
   window.scrollTo({top:0,behavior:'smooth'});
   const h=el.querySelector('h1,h2'); if(h){h.setAttribute('tabindex','-1'); h.focus({preventScroll:true});}
 }
-function updateBar(){
+function paintProgress(){
   paintRound();
   chips.hidden = idx===0||SECTIONS.length<2; if(chips.hidden) return;
-  const cur = idx>=1&&idx<=TOTAL ? Q[idx-1].section : null;
+  const cur = idx>=1&&idx<=TOTAL ? Q[idx-1].section : null, focused=chips.contains&&chips.contains(document.activeElement)?document.activeElement.dataset.sec:null;
   chips.innerHTML = SECTIONS.map(s=>{
     const qs=Q.filter(q=>q.section===s.id); if(!qs.length) return '';
     const d=qs.filter(isDone).length;
@@ -150,6 +150,7 @@ function updateBar(){
   chips.querySelectorAll('[data-sec]').forEach(b=>b.addEventListener('click',()=>{
     const qs=Q.map((q,i)=>[q,i]).filter(([q])=>q.section===b.dataset.sec);
     const t=(qs.find(([q])=>!isDone(q))||qs[0]); go(t[1]+1); }));
+  if(focused) [...chips.querySelectorAll('[data-sec]')].find(b=>b.dataset.sec===focused)?.focus({preventScroll:true});
 }
 function minutes(n){ return Math.max(1, Math.round(n*(PAGE.minutesPerCard||0.75))); }
 function openingHTML(){
@@ -262,16 +263,18 @@ function finishedPictureHTML(g){
   const count=g.answers.filter(done1).length;
   return count?`<div class="picturebox"><div class="picture ${g.kind}">${pictureSVG(g.kind, count, g.answers.length)}</div><p class="picturecap">${esc(pictureLine(g,count))}</p></div>`:'';
 }
-let drawn = {}, answersSeen = null, receiptKey = '', pickedOption = null, landing = null;
+let drawn = {}, flyer = null, answersSeen = null, receiptKey = '', pickedOption = null, landing = null;
 /* Draws the band for the open card: large at the top of the page, a strip once the page is scrolled or on the summary. */
 function paintScene(){
-  const g=groupNow(), count=g.answers.filter(done1).length, rest=idx>TOTAL, band=sceneEl.offsetHeight||0, low=band>0&&band<80;
+  const g=groupNow(), count=g.answers.filter(done1).length, rest=idx>TOTAL;
+  sceneEl.classList.toggle('rest',rest); // the summary's band is lower: measure the one this view has
+  const band=sceneEl.offsetHeight||0, low=band>0&&band<80;
   const slim=rest||low||(window.scrollY||0)>band*.3;
   sceneEl.className=`scene ${g.kind}${slim?' slim':''}${rest?' rest':''}`;
   if(datesEl) datesEl.hidden=!(idx===0||rest);
-  const width=pictureEl.clientWidth||0, height=pictureEl.clientHeight||0, key=[g.kind,g.label,count,slim,rest,width,height].join();
+  const width=pictureEl.clientWidth||0, height=pictureEl.clientHeight||0, progress=`${answered()} of ${TOTAL}`, key=[g.kind,g.label,count,progress,slim,rest,width,height].join();
   if(key===drawn.key) return;
-  const progress=`${answered()} of ${TOTAL}`;
+  if(flyer){ flyer.remove(); flyer=null; }
   $('scenename').textContent=PAGE.title; $('scenenum').textContent=progress; $('sceneline').textContent=pictureLine(g,count);
   $('scenestrip').innerHTML=`<b>${rest?esc(PAGE.title):progress}</b>`;
   const grew=drawn.group===g&&count>drawn.count;
@@ -283,21 +286,26 @@ function paintScene(){
 /* The width in picture units and where the pieces may stand: right of the words when they are beside them. */
 function pictureRoom(width,height,slim){
   if(!width||!height) return {};
-  const units=96/height, left=pictureEl.getBoundingClientRect().left, words=$(slim?'scenestrip':'scenehead').getBoundingClientRect(), tools=$('scenetools').getBoundingClientRect(), beside=slim||width>=700;
+  const units=PIC_H/height, left=pictureEl.getBoundingClientRect().left, words=$(slim?'scenestrip':'scenehead').getBoundingClientRect(), tools=$('scenetools').getBoundingClientRect(), beside=slim||width>=700;
   return {w:width*units, x0:(beside?words.right-left+24:12)*units, x1:(beside?tools.left-left-20:width-12)*units};
 }
 /* The new piece flies from the picked option up into the picture. Resolves when it lands; null when there is nothing to fly. */
 function flyIn(from){
-  const piece=pictureEl.querySelector('.piece.fresh'), to=piece&&piece.getBoundingClientRect?piece.getBoundingClientRect():null;
+  const piece=pictureEl.querySelector('.piece.fresh'), shape=piece&&piece.querySelector('.star')||piece, to=shape&&shape.getBoundingClientRect?shape.getBoundingClientRect():null; // a star flies without its line
   if(!to||!to.width) return null;
-  const start=from.getBoundingClientRect(), box=piece.getBBox(), flyer=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  flyer.setAttribute('class','flying'); flyer.setAttribute('aria-hidden','true'); flyer.setAttribute('viewBox',`${box.x} ${box.y} ${box.width} ${box.height}`); flyer.innerHTML=piece.innerHTML;
+  const start=from.getBoundingClientRect(), box=shape.getBBox(), mine=flyer=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  flyer.setAttribute('class','flying'); flyer.setAttribute('aria-hidden','true'); flyer.setAttribute('viewBox',`${box.x} ${box.y} ${box.width} ${box.height}`); flyer.innerHTML=shape===piece?piece.innerHTML:shape.outerHTML;
   Object.assign(flyer.style,{left:to.left+'px', top:to.top+'px', width:to.width+'px', height:to.height+'px'});
   piece.classList.remove('fresh'); piece.style.visibility='hidden'; document.body.appendChild(flyer);
   const middleX=to.left+to.width/2, middleY=to.top+to.height/2, dx=start.right-50-middleX, dy=Math.min(start.bottom,window.innerHeight-20)-middleY, large=Math.max(1.6,58/Math.max(to.width,to.height));
-  flyer.animate([{transform:`translate(${dx}px,${dy}px) scale(${large*.3})`, opacity:0}, {transform:`translate(${dx}px,${dy-34}px) scale(${large})`, opacity:1, offset:.24, easing:'cubic-bezier(.45,0,.3,1)'}, {transform:'none', opacity:1}], {duration:FLIGHT_MS, fill:'both'});
+  flyer.animate([
+    {transform:`translate(${dx}px,${dy}px) scale(${large*.3})`, opacity:0},
+    {transform:`translate(${dx}px,${dy-34}px) scale(${large})`, opacity:1, offset:.24, easing:'cubic-bezier(.45,0,.3,1)'},
+    {transform:'none', opacity:1}
+  ], {duration:FLIGHT_MS, fill:'both'});
   return new Promise(done=>setTimeout(()=>{
-    flyer.remove(); piece.style.visibility=''; piece.classList.add('fresh');
+    if(flyer!==mine){ done(); return; } // the band was drawn again on the way: the piece already stands there
+    flyer.remove(); flyer=null; piece.style.visibility=''; piece.classList.add('fresh');
     const ring=document.createElement('span'); ring.className='ring'; ring.style.left=middleX+'px'; ring.style.top=middleY+'px'; document.body.appendChild(ring); setTimeout(()=>ring.remove(),650);
     const count=$('scenecount'); count.classList.remove('bump'); void count.offsetWidth; count.classList.add('bump');
     done();
@@ -433,13 +441,15 @@ let msT;
 function afterPick(wasDone, before, card, from, small){
   const after=answered(), kind=celebrateKind(wasDone, isDone(card), after, TOTAL), ms=milestoneAt(before, after, TOTAL);
   const sound=kind==='final' ? 'final' : ms==='half'&&!seenMs.has(ms) ? 'half' : kind ? 'decided' : small;
-  if(small==='piece' && !(ms&&!seenMs.has(ms))) $('scenesay').textContent=`${after} of ${TOTAL} answered. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture.`;
+  const newMs=ms&&!seenMs.has(ms), news=newMs?milestoneText(ms, after, TOTAL):`${after} of ${TOTAL} answered`;
+  if(small==='piece') $('scenesay').textContent=`${news}. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture.`;
+  else if(newMs) $('scenesay').textContent=news+'.';
   /* With a flight the tap sounds now and the answer's sound comes with the landing, unless the reader moved on. */
   if(landing){ const at=idx; playSound('pick'); landing.then(()=>{ if(idx===at) playSound(sound); }); landing=null; } else playSound(sound);
   if(kind){ celebrations.push(kind);
     if(!reduced()){ const W=window.innerWidth||800, H=window.innerHeight||600, shells=kind==='final'?shellPlan(SHELLS, W, H, Math.random):[];
       confetti(kind==='final'?220:70, kind==='final'?null:from, shells); } }
-  if(ms && !seenMs.has(ms)){ seenMs.add(ms); const b=$('milestone'); if(b){ b.textContent=milestoneText(ms, after, TOTAL); b.className='milestone show '+ms; clearTimeout(msT); msT=setTimeout(()=>{ b.className='milestone'; }, ms==='done'?3200:2400); } }
+  if(newMs){ seenMs.add(ms); const b=$('milestone'); if(b){ b.textContent=news; b.className='milestone show '+ms; clearTimeout(msT); msT=setTimeout(()=>{ b.className='milestone'; }, ms==='done'?3200:2400); } }
 }
 /* Pure. The last card's fireworks: n shells, launched one after another across the middle of the screen.
    at = launch delay (ms), rise = flight time (ms); each bursts at (x, y) after at+rise. Sound uses the same plan. */
@@ -563,7 +573,7 @@ function pick(i,p,ticked){
   tick();
   if(o.picks) setPickMsg(el,i,q);
   const btn=el.querySelectorAll('.opt')[i];
-  paintDecision(el,q); persistLocal(); pickedOption=btn; updateBar(); pickedOption=null; refreshNext(); save(q.id);
+  paintDecision(el,q); persistLocal(); pickedOption=btn; paintProgress(); pickedOption=null; refreshNext(); save(q.id);
   if(btn && !reduced()){ btn.classList.remove('just'); void btn.offsetWidth; btn.classList.add('just'); setTimeout(()=>btn.classList.remove('just'),600); }
   afterPick(wasDone, before, card, btn, partWasDone?small:'piece');
 }
@@ -585,14 +595,14 @@ function picksChanged(pe,p,i,ticked){
 async function unpick(q,p,keepSel){
   if(!keepSel){ const el=partEl(p); if(el) markSel(el,-1); }
   const note=(answers[q.id]||{}).note;
-  delete answers[q.id]; paintDecision(partEl(p),q); persistLocal(); updateBar(); refreshNext();
+  delete answers[q.id]; paintDecision(partEl(p),q); persistLocal(); paintProgress(); refreshNext();
   while(writing[q.id]) await new Promise(r=>setTimeout(r,100));
   queued[q.id]=false;
   if(!db) return;
   try{ if(!answers[q.id]) await db.doc('answers/'+q.id).delete(); setSave('ok','Saved '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})); }catch(e){ console.warn('unpick delete failed', e); }
-  if(note) saveNote(note,q,p);
+  if(note) saveNote(note,q,p,true);
 }
-function saveNote(val,q,p){ const a=answers[q.id]||base(q,p); if(a.note===val) return; a.note=val; if(!clock.noted.includes(q.id)) clock.noted.push(q.id); a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
+function saveNote(val,q,p,kept){ const a=answers[q.id]||base(q,p); if(a.note===val) return; a.note=val; if(!kept&&!clock.noted.includes(q.id)) clock.noted.push(q.id); a.at=new Date().toISOString(); a.by=meId||a.by||''; answers[q.id]=a; persistLocal(); save(q.id); }
 const writing={}, queued={};
 async function save(qid){
   if(!db){ fail(broken.size?[...broken][0]:'nodb'); return; }
@@ -672,7 +682,7 @@ async function boot(){
       if(!snap.metadata.fromCache) Object.keys(answers).forEach(k=>{ if(!ids.has(k) && answers[k].synced){ delete answers[k]; changed=true; } });
       snap.docs.forEach(d=>{ const r=answers[d.id]; if(r) r.synced=true; });
       paintEndingNote();
-      if(changed){ persistLocal(); updateBar(); const el=stage.querySelector('.screen:not(.leaving)');
+      if(changed){ persistLocal(); paintProgress(); const el=stage.querySelector('.screen:not(.leaving)');
         const busy=document.activeElement&&document.activeElement.matches('textarea,input');
         if(!busy){ if(idx>TOTAL||idx===0) render(1); else if(el){ const y=window.scrollY; el.innerHTML=questionHTML(Q[idx-1]); el.classList.add('ready'); wire(el); window.scrollTo(0,y);} } }
       if(!snap.metadata.fromCache && !broken.size) setSave('ok', Object.keys(answers).length? 'Saved to this page' : 'Ready to save');

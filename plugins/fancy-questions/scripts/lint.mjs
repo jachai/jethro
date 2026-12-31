@@ -44,7 +44,7 @@ export function check(page, cards) {
   const str = (v, where, field, req = true) => {
     if (v == null || v === '') { if (req) E(where, `${field} is required`); return false; }
     if (typeof v !== 'string') { E(where, `${field} must be a string`); return false; }
-    if (LIMITS[field] && v.length > LIMITS[field]) W(where, `${field} is ${v.length} chars; aim for at most ${LIMITS[field]}, long texts are skipped`);
+    if (LIMITS[field] && v.length > LIMITS[field]) W(where, `${field} is ${v.length} chars; aim for at most ${LIMITS[field]}: the page shows all of it, but readers skip long texts`);
     if (PLAN_CODE.test(v)) E(where, `${field} contains a plan code ("${v.match(PLAN_CODE)[0]}"); use plain words or a ticket id`);
     return true;
   };
