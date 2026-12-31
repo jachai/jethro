@@ -443,7 +443,7 @@ let msT;
 function afterPick(wasDone, before, card, from, small, name, then){
   const after=answered(), kind=celebrateKind(wasDone, isDone(card), after, TOTAL), ms=milestoneAt(before, after, TOTAL), newMs=ms&&!seenMs.has(ms), news=newMs?milestoneText(ms, after, TOTAL):`${after} of ${TOTAL} answered`;
   const sound=kind==='final' ? 'final' : ms==='half'&&newMs ? 'half' : kind ? 'decided' : small;
-  /* The one announcement of an answer: the count with a new piece, else the changed choice; then what happens now, if the option says so. */
+  /* The one announcement of an answer: the count with a new piece, else the picked option's name; then what happens now, if the option says so. */
   $('scenesay').textContent=(small==='piece'?`${news}. ${PICTURES[groupNow().kind].piece.replace(/^a/,'A')} was added to the picture. `:`${name}. `)+(then?`Then: ${then}`:'');
   /* With a flight the tap sounds now and the answer's sound comes with the landing, unless the reader moved on. */
   if(landing){ const at=idx; playSound('pick'); landing.then(()=>{ if(idx===at) playSound(sound); }); landing=null; } else playSound(sound);

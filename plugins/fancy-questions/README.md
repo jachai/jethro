@@ -48,7 +48,7 @@ bin/qw new walkthrough/my-round     # start from the minimal example
 bin/qw lint walkthrough/my-round    # check only
 bin/qw stats walkthrough/my-round   # cards, minutes, urgent, visuals per kind
 bin/qw build walkthrough/my-round   # check + write walkthrough/my-round/index.html
-bin/qw theme walkthrough/my-round   # give a new page its own look (--new also changes a page people already have)
+bin/qw theme walkthrough/my-round   # give a page without a theme its own look (--new: also when people already have the page)
 bin/qw ending walkthrough/my-round  # preview of the surprise picture and the ending note
 ```
 

@@ -42,7 +42,7 @@ function soundData(set) {
   return { set, clips: Object.fromEntries(readdirSync(dir).filter(f => f.endsWith('.mp3')).sort().map(f => [f.slice(0, -4), readFileSync(join(dir, f)).toString('base64')])) };
 }
 
-// A page source without the one-line comments that start in the first column: they are for us, not for the reader's download.
+// A page source without the one-line "/* … */" comments that start in the first column: they are for us, not for the reader's download.
 const pageSource = name => readFileSync(join(ROOT, 'page', name), 'utf8').replace(/^\/\* .*\*\/\n/gm, '');
 const pageModule = name => pageSource(name).replace(/^export /gm, '');
 
