@@ -43,6 +43,16 @@ test('a page without a theme gets a random one unlike the last pages, and keeps 
   assert.equal(look(build('one', undefined, first.dir)), look(first));
 });
 
+test('a page people already have keeps its look until its maker asks for a new one', () => {
+  const old = mkdtempSync(join(tmpdir(), 'qw-'));
+  cpSync(join(root, 'skills/build/examples/minimal'), old, { recursive: true });
+  writeFileSync(join(old, 'state.md'), 'https://claude.ai/artifact/abc\n');
+  const theme = (...more) => spawnSync(process.execPath, [join(root, 'scripts/qw.mjs'), 'theme', old, ...more], { encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_DATA: data } }).stdout;
+  assert.match(theme(), /keeps its look/);
+  for (let i = 0; i < 2; i++) assert.doesNotMatch(build('', undefined, old).html, /class="art"/); // the first build writes the page's row, the second reads it
+  assert.match(theme('--new'), /^(ready design|draw one)/);
+});
+
 test('the background stands still under reduced motion', () => {
   const { html } = build('still');
   assert.match(html, /class="art" aria-hidden="true"/);

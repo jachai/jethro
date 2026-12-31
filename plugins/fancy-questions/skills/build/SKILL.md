@@ -104,7 +104,8 @@ When you draw:
 - `qw build` refuses a drawn theme that is hard to read or too close to the last six pages. Change the colour or the
   kind of design yourself. A ready design that fails is replaced without a word.
 
-A rebuild keeps the page's theme. A page from before themes gets one on its next build.
+A rebuild keeps the page's theme. A page that people already have from before themes keeps its look; only when its
+maker asks for a new one, run `qw theme <dir> --new`.
 
 ## The ending
 

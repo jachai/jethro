@@ -156,8 +156,9 @@ function variables(mode, colours) {
     yes: 'yes', 'yes-soft': 'yesSoft', no: 'no', 'no-soft': 'noSoft', discuss: 'discuss', 'discuss-soft': 'discussSoft', p1: 'no', p2: 'accent', p3: 'muted' };
   return [...Object.entries(names).map(([css, key]) => `--${css}:${c[key]}`), ...c.art.map((colour, i) => `--art-${i + 1}:${colour}`)].join(';');
 }
-/** {css, art}: what the build puts into the page. */
+/** {css, art}: what the build puts into the page. Without a theme the page keeps the template's own look. */
 export function themeHTML(theme) {
+  if (!theme) return { css: '', art: '' };
   const light = variables('light', theme.light), dark = variables('dark', theme.dark);
   return {
     css: `:root{${light}}\n@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${dark}}}\n:root[data-theme="dark"]{${dark}}${LAYOUT}`,

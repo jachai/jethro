@@ -4,7 +4,8 @@
 //   qw lint <dir>                 check only
 //   qw stats <dir>                card count, minutes, cards without a visual
 //   qw ending <dir>              <dir>/ending-preview.html: the last screen's picture and note, for the sender
-//   qw theme <dir>                chance decides: a ready design goes into page.json, or Claude is told to draw one
+//   qw theme <dir> [--new]        chance decides: a ready design goes into page.json, or Claude is told to draw one
+//                                 (--new: also for a page that people already have, which otherwise keeps its look)
 //   qw new <dir>                  start a data dir from the minimal example
 import { readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, cpSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -22,6 +23,14 @@ const PICTURE_FILE = 'round-picture.json';
 
 function readPicture(dir) {
   try { const r = JSON.parse(readFileSync(join(dir, PICTURE_FILE), 'utf8')); return Object.hasOwn(PICTURES, r.picture) ? r : null; } catch { return null; }
+}
+
+// People have this page from before `field` existed, so it stays without it. Its own row shows that; a page from before
+// the rows shows it by its link or its collected answers. Another slug's row means the folder was copied for a new page.
+export function alreadyOut(dir, slug, field) {
+  const own = readPicture(dir), has = name => existsSync(join(dir, name));
+  if (own) return own.slug === slug && own[field] === undefined;
+  return has('answers.md') || has('decided.json') || (has('state.md') && readFileSync(join(dir, 'state.md'), 'utf8').includes('claude.ai/'));
 }
 
 // A rebuild keeps its picture. A new round takes the one used longest ago in the walkthroughs next to it, never
@@ -48,10 +57,11 @@ function storeTheme(dir, chosen) {
 }
 
 // Before the page is written: chance says who makes its theme.
-function rollForPage(dir) {
+function rollForPage(dir, again) {
   const { page, errors } = load(dir);
   if (!page) { report({ warnings: [], errors }); return 1; }
   if (page.theme) { console.log('this page has its theme already'); return 0; }
+  if (!again && alreadyOut(dir, page.slug, 'theme')) { console.log('people already have this page: it keeps its look. Only if its maker asks for a new one: qw theme <dir> --new'); return 0; }
   const recent = recentChoices('theme', page.slug, RECENT), { ready, colour } = rollTheme(recent);
   if (ready) { storeTheme(dir, ready.chosen); console.log(`ready design ${ready.theme.name}, main colour ${ready.theme.light.accent}: stored in page.json, nothing to draw`); return 0; }
   console.log(`draw one for this page. Main colour near ${colour}, unless the subject has its own.${recent.length ? ` Stay away from the last pages: ${recent.map(t => `${t.kind} in ${t.accent}`).join(', ')}.` : ''}`);
@@ -64,7 +74,8 @@ export function build(dir) {
   const { errors, warnings } = check(page, cards);
   if (errors.length) return { errors, warnings };
   const before = readPicture(dir);
-  const { theme, chosen, error } = chooseTheme(page, before?.slug === page.slug ? before.theme : undefined, recentChoices('theme', page.slug, RECENT));
+  const plain = !page.theme && alreadyOut(dir, page.slug, 'theme');
+  const { theme, chosen, error } = plain ? {} : chooseTheme(page, before?.slug === page.slug ? before.theme : undefined, recentChoices('theme', page.slug, RECENT));
   if (error) return { errors: [error], warnings };
   delete page.theme; // the drawing goes into the page once, not into its data too
   if (page.ending?.hearBack) page.ending.hearBack = { by: page.ending.hearBack.by }; // the source is for the builder, not the reader
@@ -110,7 +121,7 @@ function main(argv) {
     cpSync(join(ROOT, 'skills', 'build', 'examples', 'minimal'), dir, { recursive: true });
     console.log(`started ${dir}: edit page.json and cards/*.json, then qw build ${dir}`); return 0;
   }
-  if (cmd === 'theme') return rollForPage(dir);
+  if (cmd === 'theme') return rollForPage(dir, rest.includes('--new'));
   const r = build(dir);
   report(r);
   if (r.errors.length) { console.error(`${r.errors.length} error(s); nothing written`); return 1; }
@@ -128,13 +139,13 @@ function main(argv) {
   catch (e) { console.error('page script failed node --check:\n' + String(e.stderr || e.message).split('\n').slice(0, 6).join('\n')); return 1; }
   finally { try { execFileSync('rm', ['-f', tmp]); } catch {} }
   writeFileSync(out, r.html);
-  const { slug, audience } = r.data.page, before = readPicture(dir), theme = themeEntry(r.theme);
+  const { slug, audience } = r.data.page, before = readPicture(dir), theme = r.theme && themeEntry(r.theme);
   if (!before || before.slug !== slug || JSON.stringify(before.theme) !== JSON.stringify(theme)) writeFileSync(join(dir, PICTURE_FILE), JSON.stringify({ picture: r.data.picture, theme, slug, audience, at: new Date().toISOString() }) + '\n');
   if (r.chosen) storeTheme(dir, r.chosen);
-  rememberChoices(slug, { theme });
+  if (theme) rememberChoices(slug, { theme });
   const kb = Math.round(Buffer.byteLength(r.html) / 1024);
   if (kb > 150) console.error(`warn  page is ${kb} KB; over 150 KB loads slowly on phones (images as data URIs?)`);
-  console.log(`built ${out} · ${kb} KB · theme ${r.theme.name} · ${stats(r.data)}`);
+  console.log(`built ${out} · ${kb} KB · theme ${r.theme?.name || 'none, people already have this page'} · ${stats(r.data)}`);
   return 0;
 }
 
