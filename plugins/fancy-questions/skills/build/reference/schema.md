@@ -90,8 +90,8 @@ the page tells the reader what is noted.
 
 ## Round picture and sounds
 
-`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and writes `{picture, sounds, slug, audience, at}` to
-`<dir>/round-picture.json`. A rebuild of the same slug keeps it. A new slug never gets the picture of the newest
-data dir next to it, of the newest one for the same `audience`, or of `lastRound.picture`; of the rest it takes the one
-used longest ago. `sounds` is one of the sets in `page/sounds.mjs` (`wood`, `toys`, `synth`), picked the same way;
-it falls back to a recent set when no other is left.
+`qw build` picks one of `sky`, `skyline`, `garden`, `sea` and one of the sound sets in `page/sounds.mjs` (`wood`,
+`toys`, `synth`) at random, and writes `{slug, audience, picture, sounds, at}` to `<dir>/round-picture.json`. A
+rebuild of the same slug keeps both. A new page never gets what the last page on this computer had; while others are
+left, it also avoids this `audience`'s last ones and `lastRound.picture`. The last 50 pages are in `used.json` in
+the plugin's data folder. There is nothing to choose and nothing to ask the user.

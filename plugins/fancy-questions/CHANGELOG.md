@@ -4,7 +4,7 @@
 - An answer does something: the picked option gets a "Decided" stamp ("To discuss" on a discuss pick), a "Then: …"
   line from the new option field `then` says what happens now, and a receipt grows under the card.
 - Each round has a picture (night sky, skyline, garden or sea) and each answer adds a piece (above the buttons). `qw build` picks
-  it and remembers it in `round-picture.json`: never the last page's, never the same reader's last one.
+  it and remembers it in `round-picture.json`: never the last page's.
 - The last screen: up to three true and kind facts (faster than the estimate, notes written, answers that differ
   from the recommendation, all in one go), a surprise picture drawn for the page, what starts now, and when the
   reader hears back. New `page.json` field `ending`. Time away from the page is not counted; a slow or partial
@@ -13,10 +13,12 @@
 - The page notes, in its own `visits` collection, when each reader first and last opened it and the furthest card
   they reached; a line at the foot of the page says so. Not an answer, and silent for a reader who may not write.
   Collect reports it.
-- Sounds are recordings now, in three sets (warm wood, playful toys, soft synth), one per page, picked like the round's
-  picture. Each step of the page has its own short sound with several variants, never the same one twice in a row,
-  and they climb a scale as answers go on; the last screen plays a few seconds of music. They are inside the page
-  (about 100 KB). All CC0, listed in `page/sounds/CREDITS.md`. The firework whistles and bangs are gone.
+- Sounds are recordings now, in three sets (warm wood, playful toys, soft synth), one per page. Each step of the page
+  has its own short sound with several variants, never the same one twice in a row, and they climb a scale as answers
+  go on; the last screen plays a few seconds of music. They are inside the page (about 100 KB). All CC0, listed in
+  `page/sounds/CREDITS.md`. The firework whistles and bangs are gone.
+- `qw build` picks the round's picture and sounds at random. `used.json` in the plugin's data folder remembers the last
+  50 pages, so that no page repeats the one before it. A rebuild keeps its picks.
 - Fixed: a note typed just before Next (within 0.6 s) was lost, or saved on the next question.
 - Older data still builds; missing `then` lines and `ending.picture` are warnings. Published pages and saved answers
   are not touched.

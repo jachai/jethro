@@ -10,6 +10,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { load, check, CONTEXT_LABELS } from './lint.mjs';
+import { pickRandom, readUsed, remember } from './used.mjs';
 import { PICTURES, esc, hearBackText, localDay, senderName, surpriseHTML } from '../page/pictures.mjs';
 import { SOUND_SETS } from '../page/sounds.mjs';
 
@@ -23,20 +24,14 @@ function readChoice(dir) {
   try { const r = JSON.parse(readFileSync(join(dir, PICTURE_FILE), 'utf8')); return Object.hasOwn(PICTURES, r.picture) ? r : null; } catch { return null; }
 }
 
-// field: 'picture' or 'sounds'. A rebuild keeps its own. A new round takes the one used longest ago in the walkthroughs
-// next to it, never the last page's, never this reader's last one, never lastRound.picture, while others are left.
+// field: 'picture' or 'sounds'. A rebuild keeps its own. A new page gets one at random: never the last page's and, while
+// others are left, neither this reader's last one nor lastRound's.
 function choose(dir, page, field, all) {
   const own = readChoice(dir), ids = Object.keys(all);
   if (own && own.slug === page.slug && Object.hasOwn(all, own[field])) return own[field];
-  const parent = dirname(resolve(dir));
-  const earlier = readdirSync(parent, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => readChoice(join(parent, e.name)))
-    .filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const sameReader = earlier.find(r => page.audience && r.audience === page.audience);
-  const banned = [earlier[0]?.[field], sameReader?.[field], page.lastRound?.[field]];
-  const lastUse = id => { const i = earlier.findIndex(r => r[field] === id); return i < 0 ? Infinity : i; };
-  const start = [...page.slug].reduce((n, c) => n + c.charCodeAt(0), 0), turned = ids.map((_, i) => ids[(i + start) % ids.length]);
-  const free = turned.filter(id => !banned.includes(id));
-  return (free.length ? free : turned).reduce((best, id) => lastUse(id) > lastUse(best) ? id : best);
+  const used = readUsed().filter(r => r[field]);
+  const sameReader = used.findLast(r => page.audience && r.audience === page.audience);
+  return pickRandom(ids, [used.at(-1)?.[field], sameReader?.[field], page.lastRound?.[field]]);
 }
 
 function soundData(set) {
@@ -112,11 +107,13 @@ function main(argv) {
   catch (e) { console.error('page script failed node --check:\n' + String(e.stderr || e.message).split('\n').slice(0, 6).join('\n')); return 1; }
   finally { try { execFileSync('rm', ['-f', tmp]); } catch {} }
   writeFileSync(out, r.html);
-  const { slug, audience } = r.data.page, chosen = readChoice(dir), { picture, sounds } = r.data;
-  if (!chosen || chosen.slug !== slug || chosen.picture !== picture || chosen.sounds !== sounds.set) writeFileSync(join(dir, PICTURE_FILE), JSON.stringify({ picture, sounds: sounds.set, slug, audience, at: new Date().toISOString() }) + '\n');
-  const kb = Math.round(Buffer.byteLength(r.html) / 1024), soundKb = Math.round(JSON.stringify(sounds).length / 1024);
+  const { slug, audience } = r.data.page, chosen = readChoice(dir), fresh = chosen?.slug !== slug;
+  const entry = { slug, audience, picture: r.data.picture, sounds: r.data.sounds.set };
+  if (fresh || chosen.picture !== entry.picture || chosen.sounds !== entry.sounds) writeFileSync(join(dir, PICTURE_FILE), JSON.stringify({ ...entry, at: new Date().toISOString() }) + '\n');
+  try { remember(entry, fresh); } catch (e) { console.error(`warn  could not record this page's picture and sounds (${e.message}); the next page may repeat them`); }
+  const kb = Math.round(Buffer.byteLength(r.html) / 1024), soundKb = Math.round(JSON.stringify(r.data.sounds).length / 1024);
   if (kb - soundKb > 150) console.error(`warn  page is ${kb - soundKb} KB without its sounds; over 150 KB loads slowly on phones (images as data URIs?)`);
-  console.log(`built ${out} · ${kb} KB (sounds ${soundKb} KB, set ${sounds.set}) · ${stats(r.data)}`);
+  console.log(`built ${out} · ${kb} KB (sounds ${soundKb} KB, set ${entry.sounds}) · ${stats(r.data)}`);
   return 0;
 }
 

@@ -1,10 +1,12 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check } from '../scripts/lint.mjs';
+const data = mkdtempSync(join(tmpdir(), 'qw-data-')); process.env.CLAUDE_PLUGIN_DATA = data; // never the real record
+after(() => rmSync(data, { recursive: true, force: true }));
 const root = new URL('..', import.meta.url).pathname;
 const ex = join(root, 'skills/build/examples/minimal');
 const qw = (...a) => spawnSync(process.execPath, [join(root, 'scripts/qw.mjs'), ...a], { encoding: 'utf8' });
@@ -66,15 +68,15 @@ test('a part without a visual builds without a warning, and draws no empty figur
 });
 test('the progress bar really hides on the opening screen', () => { assert.match(readFileSync(join(root, 'page/template.html'), 'utf8'), /\.bar\[hidden\]\{display:none\}/); });
 
-test('round picture: a rebuild keeps it; a new round never repeats the last page or this reader\'s last one', t => {
-  const parent = mkdtempSync(join(tmpdir(), 'qw-rounds-')); t.after(() => rmSync(parent, { recursive: true, force: true })); const used = [], readers = ['Sam', 'Ana', 'Sam', 'Ana', 'Ana', 'Sam', 'Lee', 'Sam'];
+test('round picture and sounds: a rebuild keeps them; a new round never repeats the last page or this reader\'s last one', t => {
+  const parent = mkdtempSync(join(tmpdir(), 'qw-rounds-')); t.after(() => rmSync(parent, { recursive: true, force: true })); let lastSounds; const used = [], readers = ['Sam', 'Ana', 'Sam', 'Ana', 'Ana', 'Sam', 'Lee', 'Sam'];
   readers.forEach((audience, i) => {
     const d = join(parent, 'round-' + i); cpSync(ex, d, { recursive: true });
     if (i === 4) cpSync(join(parent, 'round-3', 'round-picture.json'), join(d, 'round-picture.json')); // a round started as a copy of the last one
     writeFileSync(join(d, 'page.json'), JSON.stringify({ ...page(), slug: 'round-' + i, audience }));
     const file = join(d, 'round-picture.json'), read = () => JSON.parse(readFileSync(file, 'utf8'));
     assert.equal(qw('build', d).status, 0); const first = read(); qw('build', d); assert.deepEqual(read(), first);
-    assert.notEqual(first.picture, used.at(-1)); const before = readers.slice(0, i).lastIndexOf(audience); if (before >= 0) assert.notEqual(first.picture, used[before], 'the same reader');
+    assert.notEqual(first.picture, used.at(-1)); assert.notEqual(first.sounds, lastSounds); lastSounds = first.sounds; const before = readers.slice(0, i).lastIndexOf(audience); if (before >= 0) assert.notEqual(first.picture, used[before], 'the same reader');
     used.push(first.picture);
   });
 });
