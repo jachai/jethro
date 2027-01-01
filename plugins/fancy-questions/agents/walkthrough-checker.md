@@ -23,17 +23,26 @@ Checks (stop a check at its first failure and move on):
    with `document.documentElement.dataset.theme = 'light' | 'dark'`.
 3. **Options:** on every card and part the first `.opt` holds `.rec` ("Recommended"); every part has a
    `textarea[data-note]`.
-4. **Guards:** on a multi-part card, answering only part 1 then Next stays on the card and shows "still open";
+4. **Guards:** first list `answers`: a card that has a record there holds a reader's answer, so in this check and the
+   next never pick on it or delete its record (skip both when every card has one). On a multi-part card, answering only part 1 then Next stays on the card and shows "still open";
    on a pick-some option with `min ≥ 1`, picking it with nothing ticked shows "Tick at least" and saves nothing.
    Undo these test picks afterwards (pick again to clear, or delete the record in check 5).
-5. **One save:** pick the recommended option on card 1; `#savetxt` shows "Saved …"; `ArtifactData list`
+5. **One save:** on the first card without a record, pick the recommended option; `#savetxt` shows "Saved …"; `ArtifactData list`
    collection `answers` shows the doc (id = the question id); delete it with `ArtifactData delete` using that
-   doc's version as `if_version`; reload: card 1 shows unanswered (clear `localStorage` keys `qw-<slug>-*` too).
-   Delete every record you created; the page must have zero test records when you finish.
-6. **Summary:** the last screen's `#copybox` text names every card and part, one line each; every card and the
+   doc's version as `if_version`; reload: that card shows unanswered (clear `localStorage` keys `qw-<slug>-*` too).
+   Delete every record you created; the page must have zero test records when you finish. That includes your own
+   doc in collection `visits`: check that it is there (`firstOpened`, `lastOpened`, `lastCard`), and delete it last,
+   after the page's tab is closed.
+6. **An answer does something:** after a pick the option carries the "Decided" stamp ("To discuss" on the discuss
+   one), `.then` shows that option's line, `#picture` in the band on top shows one more piece (`#scenenum` counts whole cards, so a card with parts moves it with its last part), and `#receipt` the answer.
+7. **Ending:** with every card answered, the last screen shows `.kind` facts that are true for what you did, the
+   `.surprise` picture with its alt text (fits, nothing cut off, both themes; still with `#reduce-motion` in the
+   URL) and `#starts` with a date only if `page.json` has `ending.hearBack`. With one card open there is no picture
+   and no missing-count in the heading.
+8. **Summary:** the last screen's `#copybox` text names every card and part, one line each; every card and the
    summary have a "Copy all my answers" button (`[data-copyall]`). `#nosave` is hidden while saving works.
-7. **Console:** no errors from the page.
-8. Close every tab you opened with `tabs_close_mcp`.
+9. **Console:** no errors from the page.
+10. Close every tab you opened with `tabs_close_mcp`.
 
 Reply with at most 10 lines: `PASS` or `FAIL` first, then one line per failed check as
 `<check #> <card id>: <what is wrong> → <data fix>` (e.g. `2 q-fee: bars label "Change order today (moved)"

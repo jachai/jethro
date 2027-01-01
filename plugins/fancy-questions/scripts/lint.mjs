@@ -2,14 +2,20 @@
 // This file IS the schema (one source of truth); reference/schema.md documents it.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { PICTURES } from '../page/pictures.mjs';
+import { checkSvg } from './svg.mjs';
+import { checkTheme } from './themes.mjs';
 
-export const MAX_CARDS = 40;
+export const MANY_CARDS = 40;
 export const KINDS = ['bars', 'split', 'flow', 'tree', 'beforeAfter', 'steps', 'table', 'image', 'pair', 'stack', 'svg'];
 export const TONES = ['yes', 'no', 'discuss', 'neutral'];
 const VTONES = ['yes', 'no', 'discuss', 'muted', 'accent', ''];
 const PLAN_CODE = /\b(D-?\d{2,4}|Decision\s+\d+|wave\s+[A-Z]\b)/;
+const NAMES_A_DAY = /\b(today|tonight|tomorrow|(mon|tues|wednes|thurs|fri|satur|sun)day|next (week|month)|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}|\d{4}-\d{2}-\d{2})\b/i;
+const MAX_ENDING_SVG = 20000;
 const ID = /^[a-z0-9][a-z0-9_.-]{0,60}$/i;
-const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200, 'context.what': 240, 'context.source': 240, 'context.status': 240 };
+// Longer texts build and show in full, with a hint to shorten them.
+const LIMITS = { question: 240, recommend: 240, short: 60, name: 70, sub: 200, 'context.what': 240, 'context.source': 240, 'context.status': 240, then: 120, 'ending.starts': 240, 'ending.picture.alt': 160 };
 // The one definition of the context fields: lint checks these keys, the page shows these labels (qw.mjs injects them).
 export const CONTEXT_LABELS = { what: 'What it is', source: 'Where it came from', status: 'Where it stands' };
 
@@ -38,7 +44,7 @@ export function check(page, cards) {
   const str = (v, where, field, req = true) => {
     if (v == null || v === '') { if (req) E(where, `${field} is required`); return false; }
     if (typeof v !== 'string') { E(where, `${field} must be a string`); return false; }
-    if (LIMITS[field] && v.length > LIMITS[field]) E(where, `${field} is ${v.length} chars (max ${LIMITS[field]})`);
+    if (LIMITS[field] && v.length > LIMITS[field]) W(where, `${field} is ${v.length} chars; aim for at most ${LIMITS[field]}: the page shows all of it, but readers skip long texts`);
     if (PLAN_CODE.test(v)) E(where, `${field} contains a plan code ("${v.match(PLAN_CODE)[0]}"); use plain words or a ticket id`);
     return true;
   };
@@ -53,17 +59,21 @@ export function check(page, cards) {
   if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(page.slug || '')) E('page.json', 'slug must be lowercase letters, digits and dashes (it keys saved answers)');
   str(page.title, 'page.json', 'title');
   ['eyebrow', 'lead', 'audience', 'heading', 'whyline', 'thanks', 'notePrompt', 'discussWith', 'author'].forEach(f => str(page[f], 'page.json', f, false));
+  checkTheme(page.theme, E);
   if (!Array.isArray(page.sections) || !page.sections.length) E('page.json', 'sections must list at least one {id, label}');
   const secIds = new Set((page.sections || []).map(s => s && s.id));
   (page.sections || []).forEach((s, i) => { if (!s || !ID.test(s.id || '') || !s.label) E('page.json', `sections[${i}] needs id and label`); });
   if (page.lastRound) { if (page.lastRound.url) url(page.lastRound.url, 'page.json', 'lastRound.url'); if (page.lastRound.decided != null && !(Number.isInteger(page.lastRound.decided) && page.lastRound.decided >= 0)) E('page.json', 'lastRound.decided must be a whole number'); }
+  if (page.lastRound && page.lastRound.picture != null && !Object.hasOwn(PICTURES, page.lastRound.picture)) E('page.json', `lastRound.picture must be one of ${Object.keys(PICTURES).join(', ')}`);
+  checkEnding(page, str, E, W);
   (page.stats || []).forEach((s, i) => { if (!s || typeof s.value !== 'number' || !s.what) E('page.json', `stats[${i}] needs a numeric value and what`); });
   if (page.minutesPerCard != null && !(page.minutesPerCard > 0 && page.minutesPerCard <= 10)) E('page.json', 'minutesPerCard must be between 0 and 10');
 
   // cards
-  if (cards.length > MAX_CARDS) E('cards', `${cards.length} cards; one page holds at most ${MAX_CARDS}. Split into rounds (one page per round).`);
+  if (cards.length > MANY_CARDS) W('cards', `${cards.length} cards is a long round; keep only what this reader must decide, and group it with sections (each group gets its own picture)`);
   if (!cards.length) E('cards', 'no cards');
   const seen = new Map();
+  let noThen = 0;
   const checkQ = (q, where, isPart) => {
     if (!q || typeof q !== 'object') { E(where, 'not an object'); return; }
     if (!ID.test(q.id || '')) E(where, 'id is required (letters, digits, - _ .); it is the saved-answer key, never reuse it for another question');
@@ -107,6 +117,8 @@ export function check(page, cards) {
       if (!ID.test(o.id || '')) E(ow, 'id is required'); else if (ids.has(o.id)) E(ow, `duplicate option id ${o.id}`); else ids.add(o.id);
       if (!TONES.includes(o.tone)) E(ow, `tone must be one of ${TONES.join(', ')}`);
       str(o.name, ow, 'name'); str(o.sub, ow, 'sub');
+      if (!o.then) noThen++;
+      if (str(o.then, ow, 'then', false) && /^then\b/i.test(o.then)) E(ow, 'then must not start with "Then"; the page adds it');
       if (o.impact != null) { if (typeof o.impact !== 'string') E(ow, 'impact must be a string'); else { if (/<(?!\/?(b|i|em|strong)>)/i.test(o.impact)) E(ow, 'impact may only use <b> <i> <em> <strong>'); str(o.impact.replace(/<[^>]+>/g, ''), ow, 'impact'); } }
       if (o.picks) {
         const p = o.picks; if (!p.label) E(ow, 'picks.label is required');
@@ -132,16 +144,41 @@ export function check(page, cards) {
       else c.parts.forEach((p, j) => checkQ(p, `${where} parts[${j}]`, true));
     }
   });
+  if (noThen) W('cards', `${noThen} option(s) have no then line (what happens now because of that answer)`);
   const urg = cards.filter(c => c && c.urgent).length;
   if (urg && urg === cards.length && cards.length > 1) W('cards', 'every card is urgent; mark only the ones that block something');
   return { errors, warnings };
+}
+
+// page.ending: the surprise picture, what starts now, and when the reader hears back. A date needs its source.
+function checkEnding(page, str, E, W) {
+  const w = 'page.json', ending = page.ending === undefined ? {} : page.ending;
+  if (!ending || typeof ending !== 'object' || Array.isArray(ending)) { E(w, 'ending must be an object with picture, starts and/or hearBack'); return; }
+  for (const k of Object.keys(ending)) if (!['picture', 'starts', 'hearBack'].includes(k)) E(w, `ending.${k} is not a field (use picture, starts, hearBack)`);
+  if (str(ending.starts, w, 'ending.starts', false) && NAMES_A_DAY.test(ending.starts)) W(w, `ending.starts names a day ("${ending.starts.match(NAMES_A_DAY)[0]}"); a promised date belongs in ending.hearBack with its source`);
+  if (ending.hearBack !== undefined) {
+    const { by, source } = ending.hearBack || {};
+    const day = new Date(`${by}T12:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(by || '') || isNaN(day) || day.toISOString().slice(0, 10) !== by) E(w, 'ending.hearBack.by must be a real date, YYYY-MM-DD; leave hearBack out when no date is known');
+    str(typeof source === 'string' ? source.trim() : source, w, 'ending.hearBack.source');
+  }
+  const picture = ending.picture;
+  if (picture === undefined) { W(w, 'no ending.picture; the last screen has no surprise'); return; }
+  if (!picture || typeof picture !== 'object') { E(w, 'ending.picture needs svg and alt'); return; }
+  str(picture.alt, w, 'ending.picture.alt');
+  checkSvg(picture, `${w} ending.picture`, E);
+  const plain = s => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(' ').trim();
+  const words = plain(`${String(picture.svg).replace(/<[^>]*>/g, ' ')} ${picture.alt}`);
+  const reader = typeof page.audience === 'string' ? plain(page.audience) : '';
+  if (typeof picture.svg === 'string' && picture.svg.length > MAX_ENDING_SVG) E(w, `ending.picture.svg is ${picture.svg.length} chars (max ${MAX_ENDING_SVG})`);
+  if (reader && ` ${words} `.includes(` ${reader} `)) E(w, 'ending.picture names the reader; it must say nothing about them');
 }
 
 function normalizeOption(o, i, page) {
   if (!o || typeof o !== 'object') return { id: '', tone: '' };
   if (o.tone === 'discuss' && !o.name) {
     const who = page.discussWith ? ` with ${page.discussWith}` : '';
-    return Object.assign({ id: o.id || 'discuss', name: 'Let’s discuss', sub: `Park it for a call${who}.`, impact: 'Nothing changes until we talk.' }, o);
+    return Object.assign({ id: o.id || 'discuss', name: 'Let’s discuss', sub: `Park it for a call${who}.`, impact: 'Nothing changes until we talk.', then: 'this one stays open until you have talked it through.' }, o);
   }
   return o;
 }
@@ -167,18 +204,4 @@ function checkVisual(v, where, E, url) {
     case 'stack': if (arr(v.items, 'items', 2, 3)) v.items.forEach(x => checkVisual(x, where, E, url)); break;
     case 'svg': checkSvg(v, w, E); break;
   }
-}
-
-// Raw SVG escape hatch: allow only drawing elements, no script, no event handlers, no external refs.
-const SVG_TAGS = new Set(['svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'title', 'desc', 'defs', 'marker', 'lineargradient', 'stop', 'use', 'clippath']);
-export function checkSvg(v, w, E) {
-  const s = v.svg;
-  if (typeof s !== 'string' || !/^\s*<svg[\s>]/.test(s)) { E(w, 'svg must start with <svg'); return; }
-  const vb = s.match(/viewBox="\s*[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+([\d.]+)\s*"/);
-  if (!vb) E(w, 'svg needs a viewBox'); else if (+vb[1] > 420) E(w, `svg viewBox is ${vb[1]} wide; keep it ≤ 420 so 13px text stays readable on a phone`);
-  for (const m of s.matchAll(/<\/?\s*([a-zA-Z][\w:-]*)/g)) if (!SVG_TAGS.has(m[1].toLowerCase())) { E(w, `svg uses <${m[1]}>, which is not allowed`); break; }
-  if (/\son\w+\s*=/i.test(s)) E(w, 'svg has an event handler attribute');
-  if (/(href|src)\s*=\s*"(?!#)/i.test(s)) E(w, 'svg links outside itself (only href="#id" is allowed)');
-  if (/javascript:|<!\[CDATA|<!--|url\((?!#)/i.test(s)) E(w, 'svg has script, comments or an external url()');
-  if (/fill="#|stroke="#|fill:\s*#|stroke:\s*#/i.test(s)) E(w, 'svg uses a raw colour; use var(--fg), var(--muted), var(--accent), var(--yes), var(--no), var(--line) or the .ico classes so both themes work');
 }

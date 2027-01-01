@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { join } from 'node:path';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { build } from '../scripts/qw.mjs';
 import { load, check } from '../scripts/lint.mjs';
+import { SOUND_EVENTS, SOUND_SETS, soundPlan } from '../page/sounds.mjs';
 const root = new URL('..', import.meta.url).pathname;
 const { app } = build(join(root, 'skills/build/examples/minimal'));
 
@@ -23,7 +24,8 @@ function el() {
 
 // db: {mode: 'null' | 'listenerError' | 'refuse' | 'ok'}; can: true|false|null
 // reduce: prefers-reduced-motion (true by default, so motion tests opt in); sound: the remembered 'qw-sound-v1' value
-async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = [], reduce = true, sound = null } = {}) {
+// visit: what the store already holds under visits/u_test
+async function run({ appSrc = app, db = 'ok', visit = null, now = null, can = null, stored = null, docs = [], reduce = true, sound = null, audio = {} } = {}) {
   const els = {}, handlers = {}, writes = [], clip = [], ls = {}, made = [];
   const document = {
     getElementById: id => (els[id] ||= el()), createElement: () => {
@@ -34,25 +36,27 @@ async function run({ appSrc = app, db = 'ok', can = null, stored = null, docs = 
     addEventListener: (t, fn) => { (handlers[t] ||= []).push(fn); },
   };
   const store = {
-    collection: () => ({ onSnapshot: (ok, err) => { setTimeout(() => db === 'listenerError' ? err({ code: 'unavailable' }) : ok({ docs: docs.map(r => ({ id: r.qid, data: () => r })), metadata: { fromCache: false } }), 0); return () => {}; } }),
+    collection: () => ({ onSnapshot: (ok, err) => { setTimeout(() => db === 'listenerError' ? err({ code: 'unavailable' }) : ok({ docs: docs.map(r => ({ id: r.qid, data: () => ({ ...r }) })), metadata: { fromCache: false } }), 0); return () => {}; } }),
     doc: path => ({
       set: async r => { if (db === 'refuse') { const e = new Error('no'); e.code = 'invalid_argument'; throw e; } writes.push([path, r]); },
       delete: async () => {},
+      get: async () => ({ exists: !!visit, data: () => visit, metadata: { fromCache: false } }),
     }),
   };
   const user = { id: async () => 'u_test', can: async () => can, profiles: async () => ({}) };
   const T = {};
   const ctx = {
+    ...audio,
     document, window: { scrollTo() {} }, navigator: { clipboard: { writeText: async t => { clip.push(t); } } },
     localStorage: { getItem: k => (k === 'qw-sound-v1' ? sound : stored && /answers/.test(k) ? JSON.stringify(stored) : null), setItem: (k, v) => { ls[k] = v; } }, matchMedia: () => ({ matches: reduce }),
-    requestAnimationFrame: f => f(), performance: { now: () => 0 }, setTimeout, clearTimeout, console: { warn() {} },
+    requestAnimationFrame: f => f(), performance: { now: () => 0 }, setTimeout: (f, ms) => setTimeout(f, ms === 1200 ? 0 : ms), clearTimeout, console: { warn() {} }, ...(now && { Date: now }),
     claude: { use: async n => n === 'db' ? (db === 'null' ? null : store) : n === 'user' ? user : null },
     __QW_TEST__: T,
   };
   ctx.globalThis = ctx;
   vm.runInNewContext(appSrc, ctx);
   await new Promise(r => setTimeout(r, 20));
-  return { els, made, T: T.api, writes, clip, handlers, document, ls,
+  return { els, made, T: T.api, clip, get writes() { return writes.filter(w => w[0].startsWith('answers/')); }, get visits() { return writes.filter(w => w[0].startsWith('visits/')); }, handlers, document, ls,
     banner: () => !els.nosave.hidden, text: () => els.nosavetxt.innerHTML, toast: () => els.toast.textContent, save: () => els.savetxt.textContent,
     click: async () => { handlers.click.forEach(h => h({ target: { closest: () => ({}) }, preventDefault() {} })); await new Promise(r => setTimeout(r, 5)); } };
 }
@@ -180,12 +184,13 @@ test('shellPlan: n shells launched one after another, bursting inside the top ha
   });
   assert.ok(s[5].at + s[5].rise < 2600, 'the last shell bursts within about 2.6 s');
 });
-test('sound: a pop for a card, the fireworks for the last one', async () => {
+test('sound: each step has its own, the ending music once', async () => {
   const p = await run({ reduce: false });
   await pickFirst(p);
   p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1);
   assert.deepEqual([...p.T.celebrations], ['card', 'final']);
-  assert.deepEqual([...p.T.sounds], ['card', 'final']);
+  p.T.go(3); p.T.go(2); p.T.go(3);
+  assert.deepEqual([...p.T.sounds], ['next', 'decided', 'last', 'piece', 'final', 'reveal', 'music', 'compliment', 'back', 'next']);
 });
 test('mute: the button silences the next answers and is remembered in this browser', async () => {
   const p = await run({ reduce: false });
@@ -195,7 +200,7 @@ test('mute: the button silences the next answers and is remembered in this brows
   await pickFirst(p);
   assert.deepEqual([...p.T.celebrations], ['card'], 'still celebrates'); assert.equal(p.T.sounds.length, 0, 'but silently');
   p.T.toggleSound();
-  assert.equal(p.ls['qw-sound-v1'], 'on'); assert.deepEqual([...p.T.sounds], ['preview'], 'turning it on plays one pop');
+  assert.equal(p.ls['qw-sound-v1'], 'on'); assert.deepEqual([...p.T.sounds], ['pick'], 'turning it on plays one tap');
   const again = await run({ reduce: false, sound: 'off' });
   assert.equal(again.T.muted(), true, 'muted on the next visit');
   await pickFirst(again); assert.equal(again.T.sounds.length, 0);
@@ -204,6 +209,34 @@ test('reduced motion: no fireworks sound, even with sound on', async () => {
   const p = await run({ reduce: true });
   await pickFirst(p);
   assert.deepEqual([...p.T.celebrations], ['card']); assert.equal(p.T.sounds.length, 0);
+});
+
+// v0.4.0: recorded sound sets
+test('sounds: no event plays the same variant twice in a row, in any set', () => {
+  for (const set of Object.keys(SOUND_SETS)) for (const event of SOUND_EVENTS) {
+    const last = {}, random = () => 0.5; // a die that always falls the same way
+    const [a, b] = [1, 2].map(() => soundPlan(set, event, 0.4, last, random).hits.map(h => [h.clip, h.at, h.rate].join()).join(' '));
+    assert.notEqual(a, b, `${set} ${event}`);
+  }
+});
+test('sounds: no live audio before the first tap', async () => {
+  let opened = 0;
+  class Offline { async decodeAudioData() { return { sampleRate: 1, getChannelData: () => [] }; } }
+  class Live { constructor() { opened++; } currentTime = 0; createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {} }; } createBufferSource() { return { playbackRate: {}, connect() {}, start() { started++; }, stop() {} }; } }
+  let started = 0;
+  const p = await run({ reduce: false, audio: { AudioContext: Live, OfflineAudioContext: Offline, atob, Uint8Array } });
+  assert.equal(opened, 0);
+  await pickFirst(p);
+  assert.equal(opened, 1); assert.ok(started > 0);
+});
+test('sounds: every set is small enough for a phone, every recording credited', () => {
+  const credits = readFileSync(join(root, 'page/sounds/CREDITS.md'), 'utf8');
+  for (const set of Object.keys(SOUND_SETS)) {
+    const files = readdirSync(join(root, 'page/sounds', set));
+    files.forEach(f => assert.ok(credits.includes(`${set}/${f}`), `${set}/${f}`));
+    assert.ok(files.reduce((n, f) => n + statSync(join(root, 'page/sounds', set, f)).size, 0) * 4 / 3 < 150_000, set);
+  }
+  assert.ok(Buffer.byteLength(app) < 300_000);
 });
 
 // phone layout (390px)
@@ -262,4 +295,105 @@ test('context: a built page shows a Background block above the question for a ca
   const parentPart = second.split('data-part="1"')[0];
   assert.match(parentPart, /<h2>Which crew gets a job/);
   assert.doesNotMatch(parentPart, /class="ctx"/);
+});
+
+// v0.4.0: the answer does something, the ending, the opened record
+const facts = over => ({ done: 5, total: 5, ms: 130000, estimate: 4, timed: true, away: false, notes: 0, own: 0, talk: 0, ...over });
+test('ending facts: only true and kind ones; a slow, interrupted, untimed or partial round gets another compliment', async () => {
+  const { T } = await run();
+  const said = over => [...T.endingFacts(facts(over))].join(' ');
+  assert.match(said(), /about 2 minutes\. We had guessed 4 minutes\..*All in one go/);
+  assert.equal(said({ ms: 900000, away: true }), '5 open questions now have an answer.', 'slow: no time, no "one go"');
+  assert.equal(said({ timed: false }), '5 open questions now have an answer.', 'answers from another browser were not timed here');
+  assert.equal(said({ done: 3 }), '3 open questions now have an answer.');
+  assert.match(said({ ms: 900000, notes: 2, own: 1, talk: 1 }), /2 notes.*1 question you saw it differently.*All in one go/);
+  assert.equal(T.endingFacts(facts({ notes: 1, own: 1, talk: 1 })).length, 3);
+  assert.equal(said({ done: 0 }), '');
+  assert.equal(said({ done: 0, started: true }), 'You have made a start, and every answer helps.', 'one part of a card answered');
+});
+test('answering time: a long time with the page hidden is not counted; a long quiet stretch in view claims no time', async () => {
+  let t = 1e12; class Clock extends Date { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }
+  const round = async hide => {
+    const p = await run({ now: Clock }), show = hidden => { p.document.hidden = hidden; p.handlers.visibilitychange.forEach(h => h()); };
+    p.T.go(1); t += 20000; p.T.pick(0, 0);
+    if (hide) show(true);
+    t += 3600000;
+    if (hide) show(false);
+    p.T.go(2); t += 20000; p.T.pick(0, 0); p.T.pick(0, 1);
+    return p.T.endingHTML();
+  };
+  const hidden = await round(true), quiet = await round(false);
+  assert.match(hidden, /Done in under a minute/); assert.doesNotMatch(hidden, /one go/);
+  assert.doesNotMatch(quiet, /Done in|one go/);
+});
+test('the ending names what the picked options start, and no day unless a date was given and has not passed', async () => {
+  const p = await run();
+  await pickFirst(p);
+  assert.doesNotMatch(p.T.endingHTML(), /What starts now|surprise/, 'not before the last answer');
+  p.T.go(2); p.T.pick(0, 0); p.T.pick(1, 1);
+  const html = p.T.endingHTML();
+  assert.match(html, /class="surprise"/); assert.match(html, /late fee goes into the billing rules/); assert.match(html, /email says &quot;a crew&quot;/); assert.doesNotMatch(html, /names the crew/);
+  assert.match(html, /Sam will be in touch\./);
+  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-05', 'Sam'), 'You hear back from Sam by Tuesday, January 5.');
+  assert.equal(p.T.hearBackText('2027-01-05', '2027-01-06', 'Sam'), 'Sam will be in touch.');
+});
+test('the "Then" line opens below the tick boxes, so a tick never moves the next box under the finger', async () => {
+  const p = await run();
+  p.T.go(1); p.T.go(2);
+  const part = p.made.flatMap(e => e.innerHTML.split('class="part"')).find(h => h.includes('data-for='));
+  assert.ok(part.indexOf('class="then"') > part.lastIndexOf('data-for='));
+});
+test('ending: another contributor\'s note and answers are never credited to this reader', async () => {
+  const other = { qid: 'q-fee', optionId: 'no', note: 'Ask finance.', by: 'u_other', at: '2026-11-15T10:00:00Z' };
+  const p = await run({ docs: [other] });
+  assert.doesNotMatch(p.T.endingHTML(), /You /, 'nothing done here yet');
+  await pickFirst(p);
+  assert.equal(p.T.state().answers['q-fee'].note, 'Ask finance.');
+  assert.doesNotMatch(p.T.endingHTML(), /You wrote/);
+});
+test('a note typed just before Next is saved on its own question, not lost and not on the next one', async () => {
+  const p = await run();
+  p.T.go(1); p.T.noteTyped({ value: ' Ask finance. ' }, 0);
+  p.T.go(2); await new Promise(r => setTimeout(r, 700));
+  assert.deepEqual(p.writes.map(([path, r]) => [path, r.note]), [['answers/q-fee', 'Ask finance.']]);
+  p.T.noteTyped({ value: 'Nearest.' }, 0); p.T.go(3); p.T.go(0); await new Promise(r => setTimeout(r, 700));
+  assert.deepEqual(p.writes.map(([path, r]) => [path, r.note]).at(-1), ['answers/q-route', 'Nearest.']);
+});
+test('answers that do not reach the author: the ending promises nothing', async () => {
+  const p = await run({ db: 'refuse' });
+  await pickFirst(p); p.T.go(2); p.T.pick(0, 0); p.T.pick(0, 1); await new Promise(r => setTimeout(r, 10));
+  assert.match(p.T.endingHTML(), /id="starts" hidden/);
+});
+test('answers that were refused before a reload are only in this browser: the ending promises nothing', async () => {
+  const kept = Object.fromEntries(['q-fee', 'q-route', 'q-route-b'].map(qid => [qid, { qid, optionId: 'x', at: '2026-11-15T10:00:00Z' }]));
+  const p = await run({ stored: kept });
+  assert.match(p.T.endingHTML(), /id="starts" hidden/); assert.match(p.T.summaryHTML(), /Not every answer has reached Sam/);
+});
+test('opened record: an older tab does not turn back what a newer one wrote', async () => {
+  const p = await run({ visit: { firstOpened: '2026-12-01T08:00:00.000Z', lastOpened: '2999-01-01T00:00:00.000Z', lastCard: 'q-route', lastCardNumber: 2 } });
+  p.T.go(1); await new Promise(r => setTimeout(r, 20));
+  assert.equal(p.visits.length, 0);
+});
+test('opened record: kept apart from the answers, first opened stays, the furthest card counts', async () => {
+  const p = await run({ visit: { firstOpened: '2026-12-01T08:00:00.000Z', lastOpened: '2026-12-01T08:00:00.000Z', lastCard: 'q-fee', lastCardNumber: 1 } });
+  p.T.go(2); p.T.go(1); await new Promise(r => setTimeout(r, 20));
+  const [path, r] = p.visits.at(-1);
+  assert.equal(path, 'visits/u_test'); assert.equal(r.firstOpened, '2026-12-01T08:00:00.000Z'); assert.ok(r.lastOpened > r.firstOpened);
+  assert.equal(r.lastCard, 'q-route'); assert.equal(r.lastCardNumber, 2);
+  assert.equal(p.writes.length, 0); assert.equal(Object.keys(p.T.state().answers).length, 0);
+});
+test('opened record: a reader who may not write sees no message about it', async () => {
+  const p = await run({ db: 'refuse', can: null });
+  p.T.go(1); await new Promise(r => setTimeout(r, 20));
+  assert.equal(p.visits.length, 0); assert.equal(p.banner(), false); assert.equal(p.toast(), '');
+});
+
+test('a long round has a picture per group and the total in front; a short one has a single picture', async () => {
+  const p = await run({ appSrc: build(join(root, 'skills/build/examples/synthetic-30')).app }), scene = () => p.els.scene.className.split(' ')[1];
+  p.T.go(1); p.T.pick(0, 0); const first = scene();
+  assert.equal(p.els.scenenum.textContent, '1 of 30'); assert.match(p.els.picture.innerHTML, /class="piece fresh"/);
+  p.T.go(30);
+  assert.notEqual(scene(), first); assert.equal(p.els.scenenum.textContent, '1 of 30'); assert.doesNotMatch(p.els.picture.innerHTML, /piece/);
+  const short = await run(); short.T.go(1); const kind = short.els.scene.className; short.T.go(2);
+  assert.equal(short.els.scene.className, kind);
 });

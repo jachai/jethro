@@ -3,3 +3,5 @@ node_modules/
 /tmp/
 /out/
 skills/build/examples/*/index.html
+skills/build/examples/*/round-picture.json
+skills/build/examples/*/ending-preview.html

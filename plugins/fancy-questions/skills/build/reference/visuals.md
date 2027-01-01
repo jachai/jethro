@@ -79,7 +79,7 @@ Items 2-10, each `{when?, label, note?, tone?}`.
 ```
 
 ## image
-`src` is https or a base64 `data:image/(png|jpeg|webp|gif)`; `alt` required. Keep data URIs small (page ≤ 150 KB).
+`src` is https or a base64 `data:image/(png|jpeg|webp|gif)`; `alt` required. Keep data URIs small (page ≤ 150 KB without its sounds and theme).
 ```json
 {"kind": "image", "src": "https://example.com/screenshot.png", "alt": "The change order screen with the head moved"}
 ```

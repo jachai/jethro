@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.4.0] - 2026-12-31
+- Every page has its own look, picked by chance: `qw theme <dir>` either stores a ready design with random colours and
+  shapes in `page.json`, or tells Claude to draw one for the subject. A page without a theme gets a ready design when
+  it is built, and keeps it. A page that people already have keeps its look, unless `qw theme <dir> --new` asks. No
+  theme has text under 4.5 to 1, and the build keeps away from the last six pages' looks.
+- An answer does something: the picked option gets a "Decided" stamp ("To discuss" on a discuss pick), a "Then: …"
+  line from the new option field `then` says what happens now, and a receipt grows under the card.
+- Each round has a picture (night sky, skyline, garden, sea, balloon sky or forest), and each answer adds a piece. It is
+  a wide band on top of the page, with the round's name and the progress; it replaces the old progress bar. The new
+  piece flies up from the picked option. While the page is scrolled, a slim strip of it stays on top. From 16
+  cards on, each section has its own picture. `qw build` picks it and remembers it in `round-picture.json`: never the last page's.
+- The last screen: up to three true and kind facts (faster than the estimate, notes written, answers that differ
+  from the recommendation, all in one go), a surprise picture drawn for the page, what starts now, and when the
+  reader hears back. New `page.json` field `ending`. Time away from the page is not counted; a slow or partial
+  round gets another compliment; a date shows only when it has a source. `qw ending <dir>` previews the picture
+  for the sender.
+- The page notes, in its own `visits` collection, when each reader first and last opened it and the furthest card
+  they reached; a line at the foot of the page says so. Not an answer, and silent for a reader who may not write.
+  Collect reports it.
+- Sounds are recordings now, in three sets (warm wood, playful toys, soft synth), one per page. Each step of the page
+  has its own short sound with several variants, never the same one twice in a row, and they climb a scale as answers
+  go on; the last screen plays a few seconds of music. They are inside the page (about 100 KB). All CC0, listed in
+  `page/sounds/CREDITS.md`. The firework whistles and bangs are gone.
+- `qw build` picks the round's picture, sounds and theme at random. `used.json` in the plugin's data folder remembers the last
+  50 pages, so that no page repeats the one before it. A rebuild keeps its picks.
+- Fixed: a note typed just before Next (within 0.6 s) was lost, or saved on the next question.
+- No limit on the number of cards and no refusal for long texts: hints above 40 cards and above the old lengths.
+- Older data still builds; missing `then` lines and `ending.picture` are warnings. Published pages and saved answers
+  are not touched.
+
 ## [0.3.1] - 2026-12-21
 - Collect: a card carried over to the next round keeps its `context` (Background), with its `status` line updated.
 
